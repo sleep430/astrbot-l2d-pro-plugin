@@ -4,16 +4,6 @@
     :class="{ 'settings-sidebar--collapsed': collapsed }"
     :aria-label="$t('settings.titlebar.title')"
   >
-    <button
-      class="settings-sidebar__collapse window-no-drag"
-      type="button"
-      :aria-label="collapsed ? $t('settings.sidebar.expand') : $t('settings.sidebar.collapse')"
-      @click="appearanceStore.toggleSettingsSidebarCollapsed()"
-    >
-      <PanelLeftClose v-if="!collapsed" :size="16" />
-      <PanelLeftOpen v-else :size="16" />
-    </button>
-
     <div class="settings-sidebar__scroll">
       <template v-for="group in menuGroups" :key="group.key">
         <div class="settings-sidebar__group-label">
@@ -26,6 +16,11 @@
           :class="{
             'settings-sidebar__item--active': activeGroup === group.key && activeChild === child.key
           }"
+          :aria-current="
+            activeGroup === group.key && activeChild === child.key ? 'page' : undefined
+          "
+          :title="$t(`settings.menu.${group.key}.${child.key}`)"
+          :aria-label="$t(`settings.menu.${group.key}.${child.key}`)"
           type="button"
           @click="selectChild(group.key, child.key)"
         >
@@ -40,15 +35,26 @@
     </div>
 
     <footer class="settings-sidebar__foot window-no-drag">
-      <span
-        class="settings-sidebar__status-dot"
-        :class="{ 'settings-sidebar__status-dot--on': isConnected }"
-        aria-hidden="true"
-      />
-      <span class="settings-sidebar__foot-text">
-        <template v-if="!collapsed"> {{ connectionStatusText }} · v{{ appVersion }} </template>
-        <template v-else>{{ isConnected ? '●' : '○' }}</template>
-      </span>
+      <button
+        type="button"
+        class="settings-sidebar__collapse"
+        :title="collapsed ? $t('settings.sidebar.expand') : $t('settings.sidebar.collapse')"
+        :aria-expanded="!collapsed"
+        @click="appearanceStore.toggleSettingsSidebarCollapsed()"
+      >
+        <PanelLeftClose v-if="!collapsed" :size="17" /><PanelLeftOpen v-else :size="17" />
+      </button>
+      <button
+        v-if="!collapsed"
+        class="connection-link"
+        @click="selectChild('connection', 'bridge')"
+      >
+        <span
+          class="settings-sidebar__status-dot"
+          :class="{ 'settings-sidebar__status-dot--on': isConnected }"
+        />{{ connectionStatusText }}
+      </button>
+      <small v-if="!collapsed">v{{ appVersion }}</small>
     </footer>
   </aside>
 </template>

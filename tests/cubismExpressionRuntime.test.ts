@@ -3,8 +3,55 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CubismModel } from '../src/utils/cubism/CubismModel'
 
 describe('CubismModel expression runtime', () => {
+  it('reads csmString IDs and applies overrides only to the chosen parameter', () => {
+    const internals = Object.create(CubismModel.prototype)
+    const setValue = vi.fn()
+    internals.parameterOverrides = new Map()
+    internals.userModel = {
+      getModel: () => ({
+        getParameterCount: () => 2,
+        getParameterId: (i: number) => ({
+          getString: () => ({ s: ['ParamAngleX', 'ParamAngleY'][i] })
+        }),
+        getParameterDefaultValue: () => 0,
+        getParameterMaximumValue: () => 30,
+        getParameterMinimumValue: () => -30,
+        getParameterValueByIndex: () => 0,
+        setParameterValueByIndex: setValue
+      })
+    }
+    const model: CubismModel = internals
+    expect(model.getParameterSnapshot().map(p => p.id)).toEqual(['ParamAngleX', 'ParamAngleY'])
+    expect(model.setParameterOverride('ParamAngleY', 50)).toBe(30)
+    expect(setValue).toHaveBeenCalledWith(1, 30)
+    expect(model.getParameterSnapshot().map(p => p.overridden)).toEqual([false, true])
+  })
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('restarts the hold on retrigger and fades to a named expression exactly once', () => {
+    const model = Object.create(CubismModel.prototype)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(0)
+    const request = { holdMs: 800, fadeOut: 200, returnExpression: 'Rest' }
+    model.expression = vi.fn()
+    model.scheduleLegacyExpressionHold(request, null)
+    clock.mockReturnValue(500)
+    model.scheduleLegacyExpressionHold(request, null)
+    clock.mockReturnValue(1100)
+    model.refreshActiveExpressionRuntime()
+    expect(model.activeExpressionRuntime.fadeOutStartedAt).toBeNull()
+    clock.mockReturnValue(1300)
+    model.refreshActiveExpressionRuntime()
+    expect(model.expression).not.toHaveBeenCalled()
+    clock.mockReturnValue(1500)
+    model.refreshActiveExpressionRuntime()
+    model.refreshActiveExpressionRuntime()
+    expect(model.expression).toHaveBeenCalledExactlyOnceWith({
+      id: 'Rest',
+      fade: 200,
+      resetPolicy: 'keep'
+    })
   })
 
   it('restores the previous legacy expression when a held combo expires', () => {

@@ -13,19 +13,19 @@ const logger = createScopedLogger('ipc.shortcut')
 ipcMain.handle('shortcut:register', async (_event, accelerator: string) => {
   const timer = logger.timer('register', { accelerator, previousShortcut: currentShortcut })
   try {
-    // 取消注册旧的快捷键
-    if (currentShortcut) {
-      globalShortcut.unregister(currentShortcut)
-      console.log('[快捷键] 取消注册:', currentShortcut)
-      logger.info('unregister_previous', { accelerator: currentShortcut })
+    if (currentShortcut === accelerator && globalShortcut.isRegistered(accelerator)) {
+      timer.done({ success: true, unchanged: true })
+      return { success: true }
     }
-
     // 注册新的快捷键
     const success = globalShortcut.register(accelerator, () => {
       handleShortcutPressed()
     })
 
     if (success) {
+      // 新组合键注册失败时保留原来的录音快捷键。
+      if (currentShortcut && currentShortcut !== accelerator)
+        globalShortcut.unregister(currentShortcut)
       currentShortcut = accelerator
       console.log('[快捷键] 注册成功:', accelerator)
       timer.done({ success: true })

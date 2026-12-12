@@ -10,7 +10,7 @@ import {
   watch
 } from 'vue'
 import { createPinia, storeToRefs } from 'pinia'
-import naive, {
+import {
   NConfigProvider,
   NDialogProvider,
   NMessageProvider,
@@ -205,6 +205,7 @@ export interface MountWindowAppOptions {
   component: Component
   windowKind: WindowKind
   beforeMount?: () => Promise<void> | void
+  ui?: import('vue').Plugin
   mountSelector?: string
 }
 
@@ -222,6 +223,6 @@ export async function mountWindowApp(options: MountWindowAppOptions): Promise<vo
 
   app.use(createPinia())
   app.use(i18n)
-  app.use(naive)
+  if (options.ui) app.use(options.ui)
   app.mount(mountSelector)
 }

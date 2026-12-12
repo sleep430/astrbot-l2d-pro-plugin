@@ -21,6 +21,9 @@
               }}
             </n-button>
           </div>
+          <template v-if="advancedSettings.recordingShortcut && !shortcutRegistered" #feedback>{{
+            $t('settings.advanced.shortcut.inactive')
+          }}</template>
         </n-form-item>
         <n-form-item :label="$t('settings.advanced.shortcut.maxDuration')">
           <n-space align="center">

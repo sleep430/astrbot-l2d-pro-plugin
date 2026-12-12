@@ -188,7 +188,7 @@ function getModelInfo(): CubismModelInfo {
  */
 function playMotion(group: string, index: number = 0, priority?: number, loop?: boolean) {
   if (!model) return
-  model.motion(group, index, priority, loop ?? false)
+  return model.motion(group, index, priority, loop ?? false)
 }
 
 function stopBodyMotions() {
@@ -204,7 +204,7 @@ function getMotionDurationMap(): Record<string, number> {
  */
 function setExpression(expression: string | number | CubismExpressionRequest) {
   if (!model) return
-  model.expression(expression)
+  return model.expression(expression)
 }
 
 function resetExpression(fadeMs: number = 300) {
@@ -668,6 +668,7 @@ defineExpose({
   getMotionDurationMap,
   setExpression,
   resetExpression,
+  focusAt: (x: number, y: number) => model?.focus(x, y),
   getParameterSnapshot,
   setParameterOverride,
   clearParameterOverride,

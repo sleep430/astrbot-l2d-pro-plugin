@@ -302,34 +302,6 @@ export function createConnectionSettingsDomain(message: MessageApi): ConnectionS
     }
   }
 
-  async function handleConnect() {
-    const draft = collectEditableSettings()
-    const validationResult = validateBridgeEndpointDraft({
-      serverUrl: draft.serverUrl,
-      token: draft.token
-    })
-
-    if (!validationResult.valid) {
-      message.error(validationResult.message)
-      return
-    }
-
-    const saveResult = await persistDraft()
-    if (!saveResult.success) {
-      message.error(t('toast.connectFailed', { error: saveResult.error }))
-      return
-    }
-
-    const result = await window.electron.bridgeLifecycle.connect()
-    if (result.success) {
-      message.success(t('toast.connectRequested'))
-      await connectionStore.refreshLifecycleSnapshot()
-      return
-    }
-
-    message.error(t('toast.connectFailed', { error: result.message }))
-  }
-
   async function handleDisconnect() {
     const result = await window.electron.bridgeLifecycle.disconnect()
     if (result.success) {
@@ -372,7 +344,7 @@ export function createConnectionSettingsDomain(message: MessageApi): ConnectionS
     canDisconnect,
     connectionStatusText,
     ensureReady,
-    handleConnect,
+    handleConnect: handleSaveAndConnect,
     handleDisconnect,
     handleSaveAndConnect,
     handleExternalSettingsChanged,

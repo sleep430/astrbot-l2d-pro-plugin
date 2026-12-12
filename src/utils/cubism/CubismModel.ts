@@ -1,3 +1,4 @@
+import { readHitAreas } from '@/shared/hitAreas'
 /**
  * Live2D Cubism Model 类
  * 基于官方 Cubism SDK for Web 实现
@@ -33,10 +34,8 @@ import { i18n } from '@/i18n'
 import type {
   CubismCompatibilityManifest,
   CubismExpressionCatalogItem,
-  CubismExpressionComboItem,
   CubismExpressionRequest,
   CubismExpressionResetPolicy,
-  CubismExpressionSemanticItem,
   CubismHitAreaInfo,
   CubismModelInfo,
   ModelBounds,
@@ -61,6 +60,15 @@ import { buildExpressionCatalog } from './expressionCatalog'
 import { parseExp3Text, collectPersistentExpressionOps } from './exp3Parser'
 import { loadExpressionProfile } from './expressionProfile'
 import { getGlobalModelResourceCache } from './ModelResourceCache'
+import {
+  type ResolvedExpressionMember,
+  resolveExpressionMembers,
+  normalizeExpressionRequest,
+  normalizeExpressionWeight,
+  normalizeExpressionFadeMs,
+  cloneResolvedExpressionMembers,
+  defaultExpressionFade
+} from './expressionResolver'
 import { IdleAnimator, DEFAULT_IDLE_ACTIVITY } from './IdleAnimator'
 
 // ============================================================================
@@ -179,6 +187,13 @@ function cubismIdToString(value: string | CubismIdHandle | null | undefined): st
   const getString = (value as { getString?: () => unknown }).getString
   if (typeof getString === 'function') {
     const idString = getString.call(value)
+    if (
+      idString &&
+      typeof idString === 'object' &&
+      's' in idString &&
+      typeof idString.s === 'string'
+    )
+      return idString.s
     return idString == null ? '' : String(idString)
   }
   return String(value)
@@ -207,15 +222,8 @@ function mergeExpressionProfileAliases(
   }
 }
 
-type ResolvedExpressionMember = {
-  id: string
-  weight: number
-  order: number
-  parsed: ParsedExpressionFile
-  conflictGroups: string[]
-}
-
 type ActiveExpressionRuntime = {
+  returnExpression?: string
   members: ResolvedExpressionMember[]
   previous: ResolvedExpressionMember[] | null
   previousLegacyExpressionName: string | null
@@ -329,7 +337,6 @@ export class CubismModel {
   private textureThumbnails: HTMLCanvasElement[] = []
 
   private static readonly MODEL_BOUNDS_PADDING = 8
-  private static readonly SEMANTIC_EXPRESSION_MIN_WEIGHT = 0.8
 
   // 动作和表情文件
   private motionGroups: Map<
@@ -346,7 +353,7 @@ export class CubismModel {
   private activeExpressionRuntime: ActiveExpressionRuntime | null = null
   private activeLegacyExpressionName: string | null = null
   private parameterIdHandles: Map<string, CubismIdHandle> = new Map()
-  private hitAreaNames: string[] = []
+  private hitAreas: CubismHitAreaInfo[] = []
 
   // 性能监控
   private frameCount: number = 0
@@ -444,6 +451,9 @@ export class CubismModel {
       this.state = LoadStep.LoadAssets
       const modelSettingBuffer = await this.loadFileAsArrayBuffer(modelPath)
 
+      this.hitAreas = readHitAreas(
+        JSON.parse(new TextDecoder().decode(modelSettingBuffer)).HitAreas
+      )
       // 创建模型设置对象
       this.modelSetting = new CubismModelSettingJson(
         modelSettingBuffer,
@@ -878,13 +888,6 @@ export class CubismModel {
     }
 
     console.log(`[CubismModel] 加载 ${motionDefinitions.length} 个动作组`)
-    this.hitAreaNames = []
-
-    const hitAreaCount = this.modelSetting.getHitAreasCount()
-    for (let i = 0; i < hitAreaCount; i++) {
-      this.hitAreaNames.push(this.modelSetting.getHitAreaName(i))
-    }
-
     for (const definition of motionDefinitions) {
       const groupName = definition.groupName
       const motions: Array<{
@@ -1120,205 +1123,20 @@ export class CubismModel {
     image.src = texturePath
   }
 
-  private normalizeExpressionRequest(
-    expression: string | number | CubismExpressionRequest
-  ): CubismExpressionRequest {
-    if (typeof expression === 'string' || typeof expression === 'number') {
-      return { id: expression }
-    }
-    return expression ?? {}
+  private resolveExpressionMembers(request: CubismExpressionRequest) {
+    return resolveExpressionMembers(
+      {
+        resolveName: id => this.resolveExpressionName(id),
+        presets: this.semanticPresets,
+        files: this.expressionFiles,
+        catalog: this.expressionCatalogMap
+      },
+      request
+    )
   }
 
   private resolveExpressionName(expressionId: string | number | undefined): string | null {
     return this.resolveExpressionEntry(expressionId)?.name ?? null
-  }
-
-  private normalizeExpressionWeight(value: unknown, fallback = 1): number {
-    const weight = typeof value === 'number' ? value : Number(value)
-    if (!Number.isFinite(weight)) {
-      return fallback
-    }
-    return Math.min(Math.max(weight, 0), 1)
-  }
-
-  private normalizeSemanticExpressionWeight(value: unknown, fallback = 1): number {
-    const weight = this.normalizeExpressionWeight(value, fallback)
-    if (weight <= 0) {
-      return 0
-    }
-    return Math.max(weight, CubismModel.SEMANTIC_EXPRESSION_MIN_WEIGHT)
-  }
-
-  private cloneResolvedExpressionMembers(
-    members: ResolvedExpressionMember[] | null | undefined
-  ): ResolvedExpressionMember[] | null {
-    if (!members?.length) {
-      return null
-    }
-
-    return members.map(member => ({
-      ...member,
-      conflictGroups: [...member.conflictGroups]
-    }))
-  }
-
-  private normalizeExpressionFadeMs(value: unknown, fallback: number): number {
-    const fadeMs = typeof value === 'number' ? value : Number(value)
-    if (!Number.isFinite(fadeMs)) {
-      return fallback
-    }
-    return Math.max(0, Math.floor(fadeMs))
-  }
-
-  private getDefaultExpressionFadeInMs(members: ResolvedExpressionMember[]): number {
-    const fadeTimes = members
-      .map(member => member.parsed.fadeInMs)
-      .filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
-
-    if (fadeTimes.length === 0) {
-      return 300
-    }
-
-    return Math.max(...fadeTimes)
-  }
-
-  private getDefaultExpressionFadeOutMs(members: ResolvedExpressionMember[]): number {
-    const fadeTimes = members
-      .map(member => member.parsed.fadeOutMs)
-      .filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
-
-    if (fadeTimes.length === 0) {
-      return 300
-    }
-
-    return Math.max(...fadeTimes)
-  }
-
-  private resolveSemanticComboItems(
-    semantic: CubismExpressionSemanticItem[] | undefined
-  ): CubismExpressionComboItem[] {
-    if (!Array.isArray(semantic) || semantic.length === 0) {
-      return []
-    }
-
-    const resolved: CubismExpressionComboItem[] = []
-    for (const item of semantic) {
-      const tag = typeof item?.tag === 'string' ? item.tag.trim() : ''
-      if (!tag) {
-        continue
-      }
-
-      const presetMatches = this.semanticPresets[tag.toLowerCase()] ?? []
-      const executableMatches = presetMatches
-        .map(item => this.resolveExpressionName(item))
-        .filter((item): item is string => Boolean(item))
-      const presetId =
-        executableMatches.length > 0
-          ? executableMatches[Math.floor(Math.random() * executableMatches.length)]
-          : null
-      if (!presetId) {
-        console.warn(`[CubismModel] 语义表情未命中可执行表情: tag=${tag}`, {
-          presetMatches,
-          executableMatches
-        })
-        continue
-      }
-
-      const requestedWeight = this.normalizeExpressionWeight(item.weight, 1)
-      const effectiveWeight = this.normalizeSemanticExpressionWeight(item.weight, 1)
-      console.log(`[CubismModel] 语义表情命中: tag=${tag}, expression=${presetId}`, {
-        candidates: executableMatches,
-        requestedWeight,
-        effectiveWeight
-      })
-
-      resolved.push({
-        id: presetId,
-        weight: effectiveWeight
-      })
-    }
-
-    return resolved
-  }
-
-  private resolveExpressionMembers(request: CubismExpressionRequest): ResolvedExpressionMember[] {
-    const rawItems: Array<{ id: string; weight: number; order: number }> = []
-
-    if (Array.isArray(request.combo) && request.combo.length > 0) {
-      request.combo.forEach((item, index) => {
-        const id = typeof item?.id === 'string' ? item.id.trim() : ''
-        if (!id) {
-          return
-        }
-        rawItems.push({
-          id,
-          weight: this.normalizeExpressionWeight(item.weight, 1),
-          order: index
-        })
-      })
-    } else {
-      const expressionName = this.resolveExpressionName(request.id)
-      if (expressionName) {
-        rawItems.push({
-          id: expressionName,
-          weight: 1,
-          order: 0
-        })
-      } else {
-        this.resolveSemanticComboItems(request.semantic).forEach((item, index) => {
-          rawItems.push({
-            id: item.id,
-            weight: this.normalizeExpressionWeight(item.weight, 1),
-            order: index
-          })
-        })
-      }
-    }
-
-    const deduped = new Map<string, ResolvedExpressionMember>()
-    for (const item of rawItems) {
-      const expressionName = this.resolveExpressionName(item.id)
-      if (!expressionName) {
-        continue
-      }
-
-      const expressionFile = this.expressionFiles.find(entry => entry.name === expressionName)
-      if (!expressionFile?.parsed) {
-        continue
-      }
-
-      const catalogEntry = this.expressionCatalogMap.get(expressionName)
-      deduped.set(expressionName, {
-        id: expressionName,
-        weight: item.weight,
-        order: item.order,
-        parsed: expressionFile.parsed,
-        conflictGroups: [...(catalogEntry?.conflictGroups ?? [])]
-      })
-    }
-
-    const candidates = [...deduped.values()].sort((left, right) => left.order - right.order)
-    if (candidates.length === 0) {
-      return []
-    }
-
-    const winners = new Map<string, ResolvedExpressionMember>()
-    for (const candidate of candidates) {
-      for (const group of candidate.conflictGroups) {
-        const current = winners.get(group)
-        if (
-          !current ||
-          candidate.weight > current.weight ||
-          (candidate.weight === current.weight && candidate.order >= current.order)
-        ) {
-          winners.set(group, candidate)
-        }
-      }
-    }
-
-    return candidates.filter(candidate =>
-      candidate.conflictGroups.every(group => winners.get(group)?.id === candidate.id)
-    )
   }
 
   private scheduleLegacyExpressionHold(
@@ -1334,13 +1152,14 @@ export class CubismModel {
     }
 
     const resetPolicy = request.resetPolicy ?? 'neutral'
-    const fadeOutMs = this.normalizeExpressionFadeMs(request.fadeOut ?? request.fade, 300)
+    const fadeOutMs = normalizeExpressionFadeMs(request.fadeOut ?? request.fade, 300)
     const now = Date.now()
 
     this.activeExpressionRuntime = {
       members: [],
       previous: null,
       previousLegacyExpressionName: resetPolicy === 'previous' ? legacyExpressionBefore : null,
+      returnExpression: request.returnExpression,
       holdUntil: now + holdMs,
       startedAt: now,
       fadeInMs: 0,
@@ -1363,26 +1182,24 @@ export class CubismModel {
       typeof request.holdMs === 'number' && Number.isFinite(request.holdMs)
         ? Math.max(0, Math.floor(request.holdMs))
         : 0
-    const defaultFadeInMs = this.getDefaultExpressionFadeInMs(members)
-    const defaultFadeOutMs = this.getDefaultExpressionFadeOutMs(members)
-    const fadeInMs = this.normalizeExpressionFadeMs(request.fade, defaultFadeInMs)
-    const fadeOutMs = this.normalizeExpressionFadeMs(
-      request.fadeOut ?? request.fade,
-      defaultFadeOutMs
-    )
+    const defaultFadeInMs = defaultExpressionFade(members, 'fadeInMs')
+    const defaultFadeOutMs = defaultExpressionFade(members, 'fadeOutMs')
+    const fadeInMs = normalizeExpressionFadeMs(request.fade, defaultFadeInMs)
+    const fadeOutMs = normalizeExpressionFadeMs(request.fadeOut ?? request.fade, defaultFadeOutMs)
     const resetPolicy = request.resetPolicy ?? 'keep'
     const previous =
       resetPolicy === 'previous'
-        ? this.cloneResolvedExpressionMembers(this.activeExpressionRuntime?.members)
+        ? cloneResolvedExpressionMembers(this.activeExpressionRuntime?.members)
         : null
     const previousLegacyExpressionName =
       resetPolicy === 'previous' ? this.activeLegacyExpressionName : null
 
     const now = Date.now()
     this.activeExpressionRuntime = {
-      members: this.cloneResolvedExpressionMembers(members) ?? [],
+      members: cloneResolvedExpressionMembers(members) ?? [],
       previous,
       previousLegacyExpressionName,
+      returnExpression: request.returnExpression,
       holdUntil: holdMs > 0 ? now + holdMs : null,
       startedAt: now,
       fadeInMs,
@@ -1414,7 +1231,7 @@ export class CubismModel {
     const fadeOutStartedAt =
       typeof runtime.fadeOutStartedAt === 'number' ? runtime.fadeOutStartedAt : null
     if (fadeOutStartedAt !== null) {
-      const fadeOutMs = this.normalizeExpressionFadeMs(runtime.fadeOutMs, 0)
+      const fadeOutMs = normalizeExpressionFadeMs(runtime.fadeOutMs, 0)
       if (fadeOutMs <= 0 || now - fadeOutStartedAt >= fadeOutMs) {
         this.finishActiveExpressionRuntime(runtime)
       }
@@ -1436,7 +1253,7 @@ export class CubismModel {
       return
     }
 
-    const fadeOutMs = this.normalizeExpressionFadeMs(runtime.fadeOutMs, 0)
+    const fadeOutMs = normalizeExpressionFadeMs(runtime.fadeOutMs, 0)
     if (fadeOutMs > 0) {
       runtime.holdUntil = null
       runtime.fadeOutStartedAt = now
@@ -1447,12 +1264,19 @@ export class CubismModel {
   }
 
   private finishActiveExpressionRuntime(runtime: ActiveExpressionRuntime): void {
+    if (runtime.returnExpression) {
+      const id = runtime.returnExpression
+      this.activeExpressionRuntime = null
+      this.stopLegacyExpressionMotion()
+      this.expression({ id, fade: runtime.fadeOutMs, resetPolicy: 'keep' })
+      return
+    }
     const hadLegacyOnly = runtime.members.length === 0 && Boolean(this.activeLegacyExpressionName)
 
     if (runtime.resetPolicy === 'previous' && runtime.previous?.length) {
       const now = Date.now()
       this.activeExpressionRuntime = {
-        members: this.cloneResolvedExpressionMembers(runtime.previous) ?? [],
+        members: cloneResolvedExpressionMembers(runtime.previous) ?? [],
         previous: null,
         previousLegacyExpressionName: null,
         holdUntil: null,
@@ -1480,7 +1304,7 @@ export class CubismModel {
   }
 
   private applyParsedExpression(model: any, parsed: ParsedExpressionFile, weight: number): void {
-    const normalizedWeight = this.normalizeExpressionWeight(weight, 1)
+    const normalizedWeight = normalizeExpressionWeight(weight, 1)
     if (normalizedWeight <= 0) {
       return
     }
@@ -1531,12 +1355,12 @@ export class CubismModel {
 
     const runtime = this.activeExpressionRuntime
     const now = Date.now()
-    const fadeInMs = this.normalizeExpressionFadeMs(runtime.fadeInMs, 0)
+    const fadeInMs = normalizeExpressionFadeMs(runtime.fadeInMs, 0)
     const fadeInWeight =
       fadeInMs <= 0 ? 1 : Math.min(Math.max((now - runtime.startedAt) / fadeInMs, 0), 1)
     const fadeOutStartedAt =
       typeof runtime.fadeOutStartedAt === 'number' ? runtime.fadeOutStartedAt : null
-    const fadeOutMs = this.normalizeExpressionFadeMs(runtime.fadeOutMs, 0)
+    const fadeOutMs = normalizeExpressionFadeMs(runtime.fadeOutMs, 0)
     const fadeOutWeight =
       fadeOutStartedAt === null || fadeOutMs <= 0
         ? 1
@@ -1571,10 +1395,11 @@ export class CubismModel {
   }
 
   private beginExpressionFadeOut(fadeMs: number): void {
-    const normalizedFadeMs = this.normalizeExpressionFadeMs(fadeMs, 300)
+    const normalizedFadeMs = normalizeExpressionFadeMs(fadeMs, 300)
     const now = Date.now()
 
     if (this.activeExpressionRuntime) {
+      this.activeExpressionRuntime.returnExpression = undefined
       this.activeExpressionRuntime.resetPolicy = 'neutral'
       this.activeExpressionRuntime.holdUntil = null
       this.activeExpressionRuntime.previous = null
@@ -2114,7 +1939,7 @@ export class CubismModel {
     index: number = 0,
     priority: number = MotionPriority.Normal,
     loop: boolean = false
-  ): void {
+  ): boolean {
     // 待机循环每隔几秒重复触发，不打日志避免刷屏
     if (priority !== MotionPriority.Idle) {
       console.log(`[CubismModel] 播放动作: ${group}[${index}] (优先级: ${priority}, 循环: ${loop})`)
@@ -2122,19 +1947,19 @@ export class CubismModel {
 
     if (!this.motionManager) {
       console.warn('[CubismModel] 动作管理器未初始化')
-      return
+      return false
     }
 
     const motions = this.motionGroups.get(group)
-    if (!motions || index >= motions.length) {
+    if (!motions || !Number.isInteger(index) || index < 0 || index >= motions.length) {
       console.warn(`[CubismModel] 动作未找到: ${group}[${index}]`)
-      return
+      return false
     }
 
     const motionData = motions[index]
     if (!motionData.motion) {
       console.warn(`[CubismModel] 动作数据未加载: ${group}[${index}]`)
-      return
+      return false
     }
 
     if (typeof (motionData.motion as { setLoop?: (v: boolean) => void }).setLoop === 'function') {
@@ -2146,6 +1971,7 @@ export class CubismModel {
     } else {
       this.motionManager.startMotion(motionData.motion, false, priority)
     }
+    return true
   }
 
   /**
@@ -2212,31 +2038,31 @@ export class CubismModel {
   /**
    * 设置表情
    */
-  expression(expression: string | number | CubismExpressionRequest): void {
+  expression(expression: string | number | CubismExpressionRequest): boolean {
     console.log('[CubismModel] 设置表情:', expression)
 
-    const request = this.normalizeExpressionRequest(expression)
+    const request = normalizeExpressionRequest(expression)
     const resolvedMembers = this.resolveExpressionMembers(request)
-
     if (resolvedMembers.length > 0) {
       this.expressionManager?.stopAllMotions()
       this.beginCustomExpressionRuntime(resolvedMembers, request)
-      return
+      return true
     }
 
     const expressionName = this.resolveExpressionName(request.id)
     if (!expressionName) {
       console.warn('[CubismModel] 表情请求未解析为可执行项:', request)
-      return
+      return false
     }
 
     const legacyExpressionBefore = this.activeLegacyExpressionName
     if (this.playLegacyExpressionByName(expressionName)) {
       this.scheduleLegacyExpressionHold(request, legacyExpressionBefore)
-      return
+      return true
     }
 
     console.warn(`[CubismModel] 表情未找到: ${expressionName}`)
+    return false
   }
 
   resetExpression(fadeMs: number = 300): void {
@@ -2254,12 +2080,9 @@ export class CubismModel {
     // 获取动作组信息
     const motionGroups: Record<string, Array<{ index: number; file: string }>> = {}
     this.motionGroups.forEach((motions, groupName) => {
-      const executableMotions = motions
-        .filter(motion => Boolean(motion.motion))
-        .map((motion, index) => ({
-          index,
-          file: motion.file
-        }))
+      const executableMotions = motions.flatMap((motion, index) =>
+        motion.motion ? [{ index, file: motion.file }] : []
+      )
       if (executableMotions.length > 0) {
         motionGroups[groupName] = executableMotions
       }
@@ -2301,67 +2124,25 @@ export class CubismModel {
   }
 
   getHitAreas(): CubismHitAreaInfo[] {
-    if (!this.modelSetting) {
-      return []
-    }
-
-    const hitAreas: CubismHitAreaInfo[] = []
-    const seen = new Set<string>()
-    const hitAreaCount = this.modelSetting.getHitAreasCount()
-    for (let i = 0; i < hitAreaCount; i++) {
-      const id = cubismIdToString(this.modelSetting.getHitAreaId(i))
-      const name = cubismIdToString(this.modelSetting.getHitAreaName(i)) || id
-      if (!id) {
-        continue
-      }
-      const key = `${id}:${name}`
-      if (seen.has(key)) {
-        continue
-      }
-      seen.add(key)
-      hitAreas.push({ id, name })
-    }
-
-    return hitAreas
+    if (!this.userModel) return []
+    const matrix = this.getRenderMatrix()
+    const model = this.userModel.getModel()
+    return this.hitAreas.map(area => {
+      const index = model.getDrawableIndex(CubismFramework.getIdManager().getId(area.id))
+      const visible =
+        index >= 0 &&
+        model.getDrawableDynamicFlagIsVisible(index) &&
+        model.getDrawableOpacity(index) > 0.01
+      return { ...area, bounds: visible ? this.getDrawableBounds(index, matrix) : null }
+    })
   }
 
   getHitAreaAtPoint(x: number, y: number): CubismHitAreaInfo | null {
-    if (!this.userModel || !this.modelSetting) return null
-
-    const renderMatrix = this.getRenderMatrix()
-    const model = this.userModel.getModel()
-    const hitAreaCount = this.modelSetting.getHitAreasCount()
-    for (let i = 0; i < hitAreaCount; i++) {
-      const hitAreaId = this.modelSetting.getHitAreaId(i)
-      const drawableIndex = model.getDrawableIndex(hitAreaId)
-      if (drawableIndex < 0) {
-        continue
-      }
-
-      if (!model.getDrawableDynamicFlagIsVisible(drawableIndex)) {
-        continue
-      }
-
-      if (model.getDrawableOpacity(drawableIndex) <= 0.01) {
-        continue
-      }
-
-      const bounds = this.getDrawableBounds(drawableIndex, renderMatrix)
-      if (
-        bounds &&
-        x >= bounds.left &&
-        x <= bounds.right &&
-        y >= bounds.top &&
-        y <= bounds.bottom
-      ) {
-        return {
-          id: cubismIdToString(hitAreaId),
-          name: cubismIdToString(this.modelSetting.getHitAreaName(i)) || cubismIdToString(hitAreaId)
-        }
-      }
-    }
-
-    return null
+    return (
+      this.getHitAreas().find(
+        ({ bounds: b }) => b && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom
+      ) ?? null
+    )
   }
 
   /**
@@ -2675,7 +2456,7 @@ export class CubismModel {
     this.activeExpressionRuntime = null
     this.activeLegacyExpressionName = null
     this.parameterIdHandles.clear()
-    this.hitAreaNames = []
+    this.hitAreas = []
     this.gl = null
     this.canvas = null
 

@@ -21,16 +21,18 @@
       </div>
     </section>
 
-    <transition v-else name="settings-section" mode="out-in">
-      <KeepAlive v-if="loadState === 'ready' && activeComponent && shouldKeepAlive">
-        <component :is="activeComponent" :key="activeSectionKey" />
-      </KeepAlive>
+    <KeepAlive>
       <component
         :is="activeComponent"
-        v-else-if="loadState === 'ready' && activeComponent && !shouldKeepAlive"
-        :key="discardRenderKey"
+        v-if="loadState === 'ready' && activeComponent && shouldKeepAlive"
+        :key="activeSectionKey"
       />
-    </transition>
+    </KeepAlive>
+    <component
+      :is="activeComponent"
+      v-if="loadState === 'ready' && activeComponent && !shouldKeepAlive"
+      :key="discardRenderKey"
+    />
   </div>
 </template>
 

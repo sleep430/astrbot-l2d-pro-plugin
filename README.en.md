@@ -1,9 +1,17 @@
 # AstrBot Live2D Desktop Pro
 
-> Version: `1.1.0`
+> Version: `2.0.0`
 > A Pro desktop-client fork based on [lxfight/astrbot-live2d-desktop](https://github.com/lxfight/astrbot-live2d-desktop).
 
 This repository contains a desktop Live2D client, not an AstrBot backend plugin. The repository name still contains `plugin` for historical reasons, but the application should be used together with the AstrBot Live2D adapter on the AstrBot side.
+
+**[Download Windows x64 ZIP](https://github.com/sleep430/astrbot-l2d-pro-plugin/releases/download/v2.0.0/AstrBot-Live2D-Pro-2.0.0-Windows-x64.zip)** · [Release notes](https://github.com/sleep430/astrbot-l2d-pro-plugin/releases/tag/v2.0.0) · [中文](README.md)
+
+Extract the entire archive and run `AstrBot Live2D Desktop Pro.exe`. Import your own model from a folder containing a `.model3.json` file or from a supported `.lpk` archive. No Node.js setup is needed for the Windows ZIP.
+
+Open **Settings → Model → Interaction & tests**. Enable desktop taps and choose an expression for Head and a motion for Body. Choose a return expression or the model default. A second tap restarts the timer. Models without named hit areas can use the head and body split. These interactions work offline.
+
+![Interaction settings](docs/previews/interactions.png)
 
 ## What Pro Adds
 
@@ -30,50 +38,19 @@ This repository contains a desktop Live2D client, not an AstrBot backend plugin.
 - Configurable expression auto-return with smoother transition.
 - Desktop helper behaviors such as always-on-top, passthrough modes, tray control, window watching, screenshot support, and fullscreen/game detection.
 
-## Quick Start
+## Build from source
 
-Node.js 18 or newer is recommended. pnpm is preferred for development.
+Tested with Node.js 22.16 and pnpm 10.28.2.
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 pnpm run rebuild
-pnpm run dev
+pnpm test
+pnpm run build:prepare
+pnpm start
 ```
 
-To run the included build snapshot:
-
-```bash
-npm install
-npm run rebuild
-npm start
-```
-
-Package commands:
-
-```bash
-npm run package:dir
-npm run package:win
-npm run package:mac
-npm run package:linux
-```
-
-Original build scripts are also kept:
-
-```bash
-pnpm run build:dir
-pnpm run build:win
-pnpm run build:mac
-pnpm run build:linux
-```
-
-## Model Import
-
-Use the model manager or model injection entry to select either:
-
-- `Model folder`: a standard model folder containing `.model3.json`.
-- `LPK file`: a Live2DViewerEX-style `.lpk` package.
-
-After importing, use expression testing or click interaction testing to confirm that the model's motions and expressions can actually play.
+Run `pnpm dev` for hot reload or `pnpm run package:win` to rebuild and package for Windows. For chat, install the [AstrBot adapter](https://github.com/lxfight/astrbot_plugin_live2d_adapter) on the server and enter its WebSocket URL and token under Bridge settings.
 
 ## Compatibility Boundaries
 

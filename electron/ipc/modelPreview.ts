@@ -15,6 +15,30 @@ type PreviewExpressionPayload = {
 }
 
 export function registerModelPreviewHandlers() {
+  ipcMain.handle('model:pipeline', async (_event, request) => {
+    const main = getMainWindow()?.webContents
+    if (!main || main.isDestroyed()) return { success: false, error: 'Main window unavailable' }
+    const requestId = 'pipeline-' + ++parameterRequestSequence
+    return new Promise(resolve => {
+      function finish(result: unknown) {
+        clearTimeout(timer)
+        ipcMain.removeListener('model:pipelineResult', receive)
+        resolve(result)
+      }
+      function receive(
+        event: Electron.IpcMainEvent,
+        reply: import('../../src/shared/modelPipeline').PipelineReply
+      ) {
+        if (event.sender === main && reply.requestId === requestId) finish(reply.result)
+      }
+      const timer = setTimeout(
+        () => finish({ success: false, error: 'Model response timed out' }),
+        5000
+      )
+      ipcMain.on('model:pipelineResult', receive)
+      main.send('model:pipeline', { requestId, request })
+    })
+  })
   ipcMain.handle('model:getParameters', async () => {
     const mainWindow = getMainWindow()
     if (!mainWindow) return { success: false, error: 'main window not available' }

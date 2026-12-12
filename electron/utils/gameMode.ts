@@ -11,6 +11,7 @@ let isGameModeEnabled = false
 let checkInterval: NodeJS.Timeout | null = null
 let isHiddenByGameMode = false
 let windowManager: any = null
+let attemptedWindowManager = false
 let hasLoggedUnsupportedReason = false
 let visibilityHandler: ((hidden: boolean) => void) | null = null
 
@@ -83,7 +84,8 @@ function shouldIgnoreTransientFullscreen(title: string): boolean {
  */
 function initWindowManager() {
   if (platformCapabilities.platform !== 'win32') return null
-  if (windowManager) return windowManager
+  if (attemptedWindowManager) return windowManager
+  attemptedWindowManager = true
 
   try {
     // 动态导入 node-window-manager（仅 Windows 使用）
@@ -91,7 +93,10 @@ function initWindowManager() {
     windowManager = wm
     return windowManager
   } catch (error) {
-    console.error('[自动检测全屏] 初始化窗口管理器失败:', error)
+    console.warn(
+      '[自动检测全屏] 使用活动窗口检测:',
+      error instanceof Error ? error.message : String(error)
+    )
     return null
   }
 }
@@ -132,7 +137,7 @@ function hasFullscreenAppByWindowManager(): boolean {
 
     // 检查是否是我们自己的窗口
     const mainWindowTitle = mainWindow.getTitle()
-    if (title.includes(mainWindowTitle) || title.includes('DevTools')) {
+    if ((mainWindowTitle && title.includes(mainWindowTitle)) || title.includes('DevTools')) {
       return false
     }
 
@@ -186,7 +191,8 @@ async function hasFullscreenAppByActiveWindow(): Promise<boolean> {
     if (!title || shouldIgnoreTransientFullscreen(title)) return false
 
     const mainWindowTitle = mainWindow.getTitle()
-    if (title.includes(mainWindowTitle) || title.includes('DevTools')) return false
+    if ((mainWindowTitle && title.includes(mainWindowTitle)) || title.includes('DevTools'))
+      return false
 
     const bounds = activeWindow.bounds as { x: number; y: number; width: number; height: number }
     const center = {
@@ -195,6 +201,16 @@ async function hasFullscreenAppByActiveWindow(): Promise<boolean> {
     }
     const display = screen.getDisplayNearestPoint(center)
     const displayBounds = display.bounds
+    if (
+      isLikelyMessengerScreenshotOverlay(
+        title,
+        String(activeWindow.owner?.path || ''),
+        bounds,
+        displayBounds.width,
+        displayBounds.height
+      )
+    )
+      return false
 
     const closeToDisplayOrigin =
       Math.abs(bounds.x - displayBounds.x) <= 16 && Math.abs(bounds.y - displayBounds.y) <= 16
@@ -222,7 +238,7 @@ async function hasFullscreenApp(): Promise<boolean> {
   }
 
   if (platformCapabilities.gameMode.mode === 'native-window-manager') {
-    return hasFullscreenAppByWindowManager()
+    if (initWindowManager()) return hasFullscreenAppByWindowManager()
   }
 
   return hasFullscreenAppByActiveWindow()

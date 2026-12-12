@@ -306,6 +306,13 @@ declare global {
           catalog?: import('../shared/modelConfigFactory').ModelCatalogPayload
           error?: string
         }>
+        pipeline: (
+          request: import('../shared/modelPipeline').PipelineRequest
+        ) => Promise<import('../shared/modelPipeline').PipelineResult>
+        onPipeline: (
+          callback: (message: import('../shared/modelPipeline').PipelineMessage) => void
+        ) => Unsubscribe
+        replyPipeline: (reply: import('../shared/modelPipeline').PipelineReply) => void
         previewMotion: (payload: {
           group: string
           index: number

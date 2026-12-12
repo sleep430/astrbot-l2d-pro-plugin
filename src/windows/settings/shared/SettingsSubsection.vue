@@ -1,7 +1,7 @@
 <template>
   <section class="settings-section settings-subsection">
-    <header v-if="title" class="settings-subsection__head">
-      <h3>{{ title }}</h3>
+    <header v-if="title || $slots.actions" class="settings-subsection__head">
+      <h3 v-if="title">{{ title }}</h3>
       <slot name="actions" />
     </header>
     <p v-if="description" class="settings-section__desc">{{ description }}</p>
@@ -27,9 +27,9 @@ defineProps<{
 
 .settings-subsection__head h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.02em;
-  color: var(--color-text-secondary);
+  color: var(--color-text-primary);
 }
 </style>

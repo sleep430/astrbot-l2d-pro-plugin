@@ -1,3 +1,4 @@
+import type { PipelineRequest, PipelineReply, PipelineMessage } from '../src/shared/modelPipeline'
 const { contextBridge, ipcRenderer } = require('electron')
 
 const MAX_LOG_STRING_LENGTH = 512
@@ -320,6 +321,10 @@ contextBridge.exposeInMainWorld('electron', {
     delete: (modelName: string) => ipcRenderer.invoke('model:delete', modelName),
     prepareLoad: (modelPath: string) => ipcRenderer.invoke('model:prepareLoad', modelPath),
     getCatalog: (modelPath: string) => ipcRenderer.invoke('model:getCatalog', modelPath),
+    pipeline: (request: PipelineRequest) => ipcRenderer.invoke('model:pipeline', request),
+    onPipeline: (callback: (message: PipelineMessage) => void) =>
+      subscribeIpc('model:pipeline', callback),
+    replyPipeline: (reply: PipelineReply) => ipcRenderer.send('model:pipelineResult', reply),
     previewMotion: (payload: { group: string; index: number; priority?: number; loop?: boolean }) =>
       ipcRenderer.invoke('model:previewMotion', payload),
     previewExpression: (payload: {

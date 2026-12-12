@@ -4,6 +4,7 @@ import electron from 'vite-plugin-electron'
 import { resolve } from 'path'
 
 export default defineConfig({
+  base: './',
   plugins: [
     vue(),
     electron([
@@ -63,6 +64,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     assetsDir: 'assets',
+    assetsInlineLimit: 0,
     minify: 'esbuild',
     sourcemap: process.env.NODE_ENV === 'development',
     chunkSizeWarningLimit: 2000,
@@ -79,38 +81,9 @@ export default defineConfig({
             return 'cubism-framework'
           }
 
-          // Naive UI - 独立分块
-          if (id.includes('node_modules/naive-ui')) {
-            return 'naive-ui'
-          }
-
-          // ECharts - 独立分块
-          if (id.includes('node_modules/echarts')) {
+          // Vue 和 UI 组件按入口自动分包，避免公共包相互依赖。
+          if (id.includes('node_modules/echarts') || id.includes('node_modules/zrender'))
             return 'echarts'
-          }
-
-          // Vue 核心库
-          if (
-            id.includes('node_modules/vue') ||
-            id.includes('node_modules/@vue') ||
-            id.includes('node_modules/pinia')
-          ) {
-            return 'vue-vendor'
-          }
-
-          // 工具库
-          if (
-            id.includes('node_modules/axios') ||
-            id.includes('node_modules/date-fns') ||
-            id.includes('node_modules/uuid')
-          ) {
-            return 'utils'
-          }
-
-          // 其他 node_modules - 通用 vendor
-          if (id.includes('node_modules')) {
-            return 'vendor'
-          }
         },
         // 优化资源文件名
         chunkFileNames: 'assets/js/[name]-[hash].js',

@@ -213,6 +213,8 @@ export class BridgeConnectionController extends EventEmitter {
       suspendReason: null
     })
 
+    // 保存新地址时可能已经按连接意图完成了重连。
+    if (this.isConnected()) return { success: true, snapshot: this.getSnapshot() }
     return await this.openCurrentSettings('manual')
   }
 
@@ -592,8 +594,8 @@ export class BridgeConnectionController extends EventEmitter {
         errorCode: info.errorCode,
         errorMessage: info.errorMessage
       })
-      this.activeClient = null
       this.clearActiveClientListeners()
+      this.activeClient = null
       const failure = classifyDisconnect(info)
       this.applyFailure(failure, 'socket-close')
     }

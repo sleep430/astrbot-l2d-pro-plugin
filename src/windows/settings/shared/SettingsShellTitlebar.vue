@@ -5,12 +5,18 @@
     @dblclick="$emit('titlebar-dblclick')"
   >
     <div class="settings-shell-titlebar__start">
-      <h1 class="settings-shell-titlebar__title">{{ $t('settings.titlebar.title') }}</h1>
-      <transition name="settings-crumb" mode="out-in">
-        <p v-if="breadcrumb" :key="breadcrumb" class="settings-shell-titlebar__crumb">
-          {{ breadcrumb }}
-        </p>
-      </transition>
+      <span class="brand"
+        ><img class="brand-avatar" src="@/assets/starlight.png" alt="" draggable="false" /> Live2D
+        <b>PRO</b></span
+      >
+      <div>
+        <h1 class="settings-shell-titlebar__title">{{ $t('settings.titlebar.title') }}</h1>
+        <transition name="settings-crumb" mode="out-in">
+          <p v-if="breadcrumb" :key="breadcrumb" class="settings-shell-titlebar__crumb">
+            {{ breadcrumb }}
+          </p>
+        </transition>
+      </div>
     </div>
 
     <div class="settings-shell-titlebar__center window-no-drag">
@@ -30,7 +36,7 @@
         :aria-label="isPinned ? $t('settings.titlebar.unpin') : $t('settings.titlebar.pin')"
         @click="$emit('toggle-pin')"
       >
-        <component :is="isPinned ? Pin : PinOff" :size="16" />
+        <component :is="isPinned ? PinOff : Pin" :size="16" />
       </button>
       <button
         class="settings-shell-titlebar__icon-btn"

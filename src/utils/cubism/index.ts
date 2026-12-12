@@ -44,6 +44,7 @@ export type CubismExpressionRequest = {
   fade?: number
   fadeOut?: number
   holdMs?: number
+  returnExpression?: string
   resetPolicy?: CubismExpressionResetPolicy
   motionType?: string
 }
@@ -63,6 +64,9 @@ export type CubismExpressionCatalogItem = {
 }
 
 export type CubismHitAreaInfo = {
+  order?: number
+  actions?: { group: string; index?: number; id: string }[]
+  bounds?: ModelBounds | null
   id: string
   name: string
 }

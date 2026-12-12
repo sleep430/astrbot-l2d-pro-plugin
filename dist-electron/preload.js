@@ -1,21 +1,21 @@
-const { contextBridge: p, ipcRenderer: n } = require("electron"), l = 512, h = 4, w = 6;
-function r(e, t) {
-  const o = (i, ...s) => t(...s);
+const { contextBridge: k, ipcRenderer: n } = require("electron"), l = 512, m = 4, w = 6;
+function i(e, t) {
+  const o = (r, ...s) => t(...s);
   return n.on(e, o), () => {
     n.removeListener(e, o);
   };
 }
-function v(e) {
+function p(e) {
   const t = e && typeof e == "object" ? e.code : void 0;
   return !!e && typeof e == "object" && (typeof e.name == "string" || typeof e.message == "string" || typeof e.stack == "string" || typeof t == "string" || typeof t == "number");
 }
-function u(e) {
+function h(e) {
   if (typeof e == "string" || typeof e == "number")
     return e;
   if (e != null)
     return String(e);
 }
-function a(e) {
+function d(e) {
   if (e.startsWith("data:")) {
     const t = e.indexOf(","), o = t >= 0 ? e.slice(0, t + 1) : e;
     return `${o}<省略 ${Math.max(0, e.length - o.length)} 字符>`;
@@ -24,44 +24,44 @@ function a(e) {
 }
 function c(e, t, o) {
   if (typeof e == "string")
-    return a(e);
+    return d(e);
   if (typeof e != "object" || e === null)
     return e;
-  if (v(e))
+  if (p(e))
     return {
       name: typeof e.name == "string" ? e.name : "UnknownError",
-      message: typeof e.message == "string" ? a(e.message) : String(e),
-      stack: typeof e.stack == "string" ? a(e.stack) : void 0,
-      code: u(e.code)
+      message: typeof e.message == "string" ? d(e.message) : String(e),
+      stack: typeof e.stack == "string" ? d(e.stack) : void 0,
+      code: h(e.code)
     };
   if (t.has(e))
     return "[Circular]";
-  if (o >= h)
+  if (o >= m)
     return Array.isArray(e) ? `[Array:${e.length}]` : "[Object]";
   if (t.add(e), Array.isArray(e)) {
-    const s = e.slice(0, w).map((d) => c(d, t, o + 1));
+    const s = e.slice(0, w).map((a) => c(a, t, o + 1));
     return t.delete(e), {
       __type: "array",
       length: e.length,
       preview: s
     };
   }
-  const i = {};
-  for (const [s, d] of Object.entries(e))
-    i[s] = c(d, t, o + 1);
-  return t.delete(e), i;
+  const r = {};
+  for (const [s, a] of Object.entries(e))
+    r[s] = c(a, t, o + 1);
+  return t.delete(e), r;
 }
-function m(e) {
+function u(e) {
   if (typeof e == "string")
-    return a(e);
+    return d(e);
   if (e instanceof Error)
-    return a(e.stack || `${e.name}: ${e.message}`);
-  if (v(e)) {
-    const t = typeof e.stack == "string" ? a(e.stack) : "";
+    return d(e.stack || `${e.name}: ${e.message}`);
+  if (p(e)) {
+    const t = typeof e.stack == "string" ? d(e.stack) : "";
     if (t)
       return t;
-    const o = typeof e.name == "string" ? e.name : "UnknownError", i = typeof e.message == "string" ? a(e.message) : String(e);
-    return `${o}: ${i}`;
+    const o = typeof e.name == "string" ? e.name : "UnknownError", r = typeof e.message == "string" ? d(e.message) : String(e);
+    return `${o}: ${r}`;
   }
   try {
     return JSON.stringify(c(e, /* @__PURE__ */ new WeakSet(), 0));
@@ -70,21 +70,21 @@ function m(e) {
   }
 }
 function f() {
-  var i, s, d;
-  const e = (s = (i = document.body) == null ? void 0 : i.dataset) == null ? void 0 : s.windowKind;
+  var r, s, a;
+  const e = (s = (r = document.body) == null ? void 0 : r.dataset) == null ? void 0 : s.windowKind;
   if (e)
     return e;
-  const t = (d = window.location.pathname.split("/").filter(Boolean).pop()) == null ? void 0 : d.replace(/\.html$/i, "");
+  const t = (a = window.location.pathname.split("/").filter(Boolean).pop()) == null ? void 0 : a.replace(/\.html$/i, "");
   return t || window.location.hash.replace(/^#\/?/, "").split("/").filter(Boolean)[0] || "unknown";
 }
 function g(e, t) {
   var o;
   try {
-    const i = (o = window.location.pathname.split("/").filter(Boolean).pop()) == null ? void 0 : o.replace(/\.html$/i, ""), s = f(), d = i ? `renderer:${s || i}` : window.location.hash ? `renderer${window.location.hash}` : "renderer";
+    const r = (o = window.location.pathname.split("/").filter(Boolean).pop()) == null ? void 0 : o.replace(/\.html$/i, ""), s = f(), a = r ? `renderer:${s || r}` : window.location.hash ? `renderer${window.location.hash}` : "renderer";
     n.send("log:renderer", {
       level: e,
-      source: d,
-      args: t.map((k) => m(k)),
+      source: a,
+      args: t.map((v) => u(v)),
       context: {
         windowKind: s,
         path: window.location.pathname,
@@ -94,21 +94,21 @@ function g(e, t) {
   } catch {
   }
 }
-p.exposeInMainWorld("electron", {
+k.exposeInMainWorld("electron", {
   // 连接管理
   bridge: {
     getSession: () => n.invoke("bridge:getSession"),
     sendMessage: (e) => n.invoke("bridge:sendMessage", e),
     sendTouch: (e, t, o) => n.invoke("bridge:sendTouch", e, t, o),
     sendState: (e, t) => n.invoke("bridge:sendState", e, t),
-    onPerformShow: (e) => r("perform:show", e),
-    onPerformInterrupt: (e) => r("perform:interrupt", e)
+    onPerformShow: (e) => i("perform:show", e),
+    onPerformInterrupt: (e) => i("perform:interrupt", e)
   },
   bridgeLifecycle: {
     getSnapshot: () => n.invoke("bridgeLifecycle:getSnapshot"),
     connect: () => n.invoke("bridgeLifecycle:connect"),
     disconnect: () => n.invoke("bridgeLifecycle:disconnect"),
-    onStateChanged: (e) => r("bridgeLifecycle:stateChanged", e)
+    onStateChanged: (e) => i("bridgeLifecycle:stateChanged", e)
   },
   // 窗口管理
   window: {
@@ -122,13 +122,12 @@ p.exposeInMainWorld("electron", {
     closeWelcome: () => n.invoke("window:closeWelcome"),
     getScreenshotSettings: () => n.invoke("window:getScreenshotSettings"),
     updateScreenshotSettings: (e) => n.invoke("window:updateScreenshotSettings", e),
-    onMaximizedChanged: (e) => r("window:maximizedChanged", e),
+    onMaximizedChanged: (e) => i("window:maximizedChanged", e),
     openExternal: (e) => n.invoke("window:openExternal", e),
     openResource: (e, t) => n.invoke("window:openResource", e, t),
     saveResource: (e, t) => n.invoke("window:saveResource", e, t),
     getAppVersion: () => n.invoke("window:getAppVersion"),
     getPlatformCapabilities: () => n.invoke("window:getPlatformCapabilities"),
-    getCursorPosition: () => n.invoke("window:getCursorPosition"),
     // 窗口事件监听
     startWatching: () => n.invoke("window:startWatching"),
     getActiveWindow: () => n.invoke("window:getActiveWindow"),
@@ -140,8 +139,9 @@ p.exposeInMainWorld("electron", {
     resetWatcherConfig: () => n.invoke("window:resetWatcherConfig"),
     downloadCubismCore: () => n.invoke("window:downloadCubismCore"),
     toggleSettingsPin: () => n.invoke("window:toggleSettingsPin"),
+    isSettingsPinned: () => n.invoke("window:isSettingsPinned"),
     onWindowEvent: (e) => {
-      const t = (o, i) => e(i);
+      const t = (o, r) => e(r);
       return n.on("window:event", t), () => n.removeListener("window:event", t);
     }
   },
@@ -152,47 +152,31 @@ p.exposeInMainWorld("electron", {
     setMousePassthrough: (e) => n.invoke("desktopBehavior:setMousePassthrough", e),
     setModelReady: (e) => n.invoke("desktopBehavior:setModelReady", e),
     requestReveal: (e) => n.invoke("desktopBehavior:requestReveal", e),
-    onSnapshotChanged: (e) => r("desktopBehavior:snapshotChanged", e)
+    onSnapshotChanged: (e) => i("desktopBehavior:snapshotChanged", e)
   },
   // 设置窗口专用
   settings: {
     getPendingPage: () => n.invoke("settings:getPendingPage"),
-    onNavigateTo: (e) => r("settings:navigateTo", e)
-  },
-  // Live2D 管线测试（设置窗口 → 叠加层）
-  live2d: {
-    invokeTest: (e, t, o, i) => n.invoke("live2d:invokeTest", e, t, o, i),
-    getModelInfo: () => n.invoke("live2d:getModelInfo"),
-    getErrors: () => n.invoke("live2d:getErrors"),
-    clearErrors: () => n.invoke("live2d:clearErrors")
-  },
-  // Live2D 命令接收（叠加层窗口专用）
-  live2dCommands: {
-    onCommand: (e) => r("live2d:command", e),
-    sendResult: (e, t) => n.send(`live2d:result:${e}`, { data: t }),
-    sendError: (e, t) => n.send(`live2d:result:${e}`, { error: t })
+    onNavigateTo: (e) => i("settings:navigateTo", e)
   },
   // 用户配置
   user: {
     setUserName: (e) => n.invoke("user:setUserName", e),
     getUserName: () => n.invoke("user:getUserName"),
-    getUserId: () => n.invoke("user:getUserId"),
-    renameUser: (e) => n.invoke("user:renameUser", e),
-    getWelcomeOnStartup: () => n.invoke("user:getWelcomeOnStartup"),
-    setWelcomeOnStartup: (e) => n.invoke("user:setWelcomeOnStartup", e)
+    getUserId: () => n.invoke("user:getUserId")
   },
   // 连接配置（主进程持久化）
   connectionSettings: {
     load: () => n.invoke("connectionSettings:load"),
     save: (e) => n.invoke("connectionSettings:save", e),
     migrateLegacy: (e) => n.invoke("connectionSettings:migrateLegacy", e),
-    onChanged: (e) => r("connectionSettings:changed", e)
+    onChanged: (e) => i("connectionSettings:changed", e)
   },
   connectionBehaviorSettings: {
     load: () => n.invoke("connectionBehaviorSettings:load"),
     save: (e) => n.invoke("connectionBehaviorSettings:save", e),
     migrateLegacy: (e) => n.invoke("connectionBehaviorSettings:migrateLegacy", e),
-    onChanged: (e) => r("connectionBehaviorSettings:changed", e)
+    onChanged: (e) => i("connectionBehaviorSettings:changed", e)
   },
   // 历史记录
   history: {
@@ -204,35 +188,36 @@ p.exposeInMainWorld("electron", {
     getAverageResponseTime: (e, t) => n.invoke("history:getAverageResponseTime", e, t),
     clearHistory: () => n.invoke("history:clearHistory")
   },
-  data: {
-    getStorageStats: () => n.invoke("storage:getOverview"),
-    exportSettings: () => n.invoke("config:export"),
-    importSettings: () => n.invoke("config:import"),
-    applyImport: (e) => n.invoke("config:applyImport", e)
-  },
   storage: {
     getOverview: () => n.invoke("storage:getOverview")
-  },
-  config: {
-    export: () => n.invoke("config:export"),
-    import: () => n.invoke("config:import"),
-    applyImport: (e) => n.invoke("config:applyImport", e)
   },
   // 模型管理
   model: {
     selectFolder: () => n.invoke("model:selectFolder"),
     import: (e, t) => n.invoke("model:import", e, t),
     getList: () => n.invoke("model:getList"),
-    capturePreview: (e) => n.invoke("model:capturePreview", e),
-    getPreview: (e) => n.invoke("model:getPreview", e),
     delete: (e) => n.invoke("model:delete", e),
     prepareLoad: (e) => n.invoke("model:prepareLoad", e),
+    getCatalog: (e) => n.invoke("model:getCatalog", e),
+    pipeline: (e) => n.invoke("model:pipeline", e),
+    onPipeline: (e) => i("model:pipeline", e),
+    replyPipeline: (e) => n.send("model:pipelineResult", e),
+    previewMotion: (e) => n.invoke("model:previewMotion", e),
+    previewExpression: (e) => n.invoke("model:previewExpression", e),
+    captureThumbnail: () => n.invoke("model:captureThumbnail"),
+    getParameters: () => n.invoke("model:getParameters"),
+    setParameter: (e) => n.invoke("model:setParameter", e),
+    clearParameter: (e) => n.invoke("model:clearParameter", { id: e }),
+    onGetParameters: (e) => i("model:getParameters", e),
+    replyParameters: (e) => n.send("model:parameterSnapshot", e),
+    onSetParameter: (e) => i("model:setParameter", e),
+    onClearParameter: (e) => i("model:clearParameter", e),
+    onPreviewMotion: (e) => i("model:previewMotion", e),
+    onPreviewExpression: (e) => i("model:previewExpression", e),
     getExpressionTypes: (e) => n.invoke("model:getExpressionTypes", e),
     saveExpressionTypes: (e, t) => n.invoke("model:saveExpressionTypes", e, t),
-    exportProfile: (e) => n.invoke("model:exportProfile", e),
-    importProfile: (e) => n.invoke("model:importProfile", e),
     load: (e) => n.invoke("model:load", e),
-    onLoad: (e) => r("model:load", e)
+    onLoad: (e) => i("model:load", e)
   },
   modelConfig: {
     load: (e) => n.invoke("modelConfig:load", e),
@@ -240,38 +225,14 @@ p.exposeInMainWorld("electron", {
     delete: (e) => n.invoke("modelConfig:delete", e),
     ensure: (e) => n.invoke("modelConfig:ensure", e)
   },
-  desktopAwareness: {
-    getSettings: () => n.invoke("desktopAwareness:getSettings"),
-    updateSettings: (e) => n.invoke("desktopAwareness:updateSettings", e),
-    resetSettings: () => n.invoke("desktopAwareness:resetSettings"),
-    getSnapshot: () => n.invoke("desktopAwareness:getSnapshot"),
-    onSnapshotChanged: (e) => r("desktopAwareness:snapshotChanged", e)
-  },
-  desktopScene: {
-    getSettings: () => n.invoke("desktopScene:getSettings"),
-    updateSettings: (e) => n.invoke("desktopScene:updateSettings", e),
-    resetSettings: () => n.invoke("desktopScene:resetSettings"),
-    getSnapshot: () => n.invoke("desktopScene:getSnapshot")
-  },
-  personality: {
-    getSettings: () => n.invoke("personality:getSettings"),
-    updateSettings: (e) => n.invoke("personality:updateSettings", e),
-    resetSettings: () => n.invoke("personality:resetSettings"),
-    getPrompt: () => n.invoke("personality:getPrompt")
-  },
-  desktopAutomation: {
-    setMouseClickEnabled: (e) => n.invoke("desktopAutomation:setMouseClickEnabled", e),
-    getMouseClickEnabled: () => n.invoke("desktopAutomation:getMouseClickEnabled"),
-    mouseClick: (e) => n.invoke("desktopAutomation:mouseClick", e)
-  },
   // 全局快捷键
   shortcut: {
     register: (e) => n.invoke("shortcut:register", e),
     unregister: () => n.invoke("shortcut:unregister"),
     isRegistered: (e) => n.invoke("shortcut:isRegistered", e),
     setRecordingState: (e) => n.invoke("shortcut:setRecordingState", e),
-    onRecordingStart: (e) => r("shortcut:recording-start", e),
-    onRecordingStop: (e) => r("shortcut:recording-stop", e)
+    onRecordingStart: (e) => i("shortcut:recording-start", e),
+    onRecordingStop: (e) => i("shortcut:recording-stop", e)
   },
   // 日志
   log: {
@@ -292,7 +253,7 @@ p.exposeInMainWorld("electron", {
     getSettings: () => n.invoke("update:getSettings"),
     updateSettings: (e) => n.invoke("update:updateSettings", e),
     quitAndInstall: () => n.invoke("update:quitAndInstall"),
-    onStateChanged: (e) => r("update:stateChanged", e)
+    onStateChanged: (e) => i("update:stateChanged", e)
   },
   // 语言设置
   locale: {

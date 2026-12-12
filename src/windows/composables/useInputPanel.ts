@@ -32,6 +32,7 @@ export function useInputPanel(options: UseInputPanelOptions) {
 
   const { t } = useI18n()
 
+  const sending = ref(false)
   const showInput = ref(false)
   const inputRef = ref<HTMLInputElement | null>(null)
   const inputStyle = ref<FloatingOverlayStyle>({ left: '0px', top: '0px' })
@@ -68,56 +69,48 @@ export function useInputPanel(options: UseInputPanelOptions) {
     })
   }
 
+  let selection = 0
+  async function selectImage(file: File) {
+    const request = ++selection
+    if (file.size > getImageMaxSizeBytes()) {
+      showModelStatus(
+        t('main.input.imageTooLarge', { max: advancedSettings.value.imageMaxSizeMb }),
+        'warning'
+      )
+      return
+    }
+    try {
+      const preview = await fileToBase64(file)
+      if (request === selection) applySelectedImage(file, preview)
+    } catch (error) {
+      if (request === selection)
+        showModelStatus(t('main.input.sendingFailed', { message: String(error) }), 'error')
+    }
+  }
+
   function handleSelectImage() {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = 'image/*'
-
-    input.onchange = (e: Event) => {
-      const files = (e.target as HTMLInputElement).files
-      if (!files || files.length === 0) return
-
-      const file = files[0]
-      if (file.size > getImageMaxSizeBytes()) {
-        showModelStatus(
-          t('main.input.imageTooLarge', { max: advancedSettings.value.imageMaxSizeMb }),
-          'warning'
-        )
-        return
-      }
-
-      const reader = new FileReader()
-      reader.onload = e => {
-        applySelectedImage(file, e.target?.result as string)
-      }
-      reader.readAsDataURL(file)
+    input.onchange = () => {
+      const file = input.files?.[0]
+      if (file) void selectImage(file)
     }
-
     input.click()
   }
 
-  function handlePasteEvent(e: ClipboardEvent) {
-    const items = e.clipboardData?.items
-    if (!items) return
-
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i]
-      if (item.type.startsWith('image/')) {
-        e.preventDefault()
-        const file = item.getAsFile()
-        if (!file) continue
-
-        const reader = new FileReader()
-        reader.onload = e => {
-          applySelectedImage(file, e.target?.result as string)
-        }
-        reader.readAsDataURL(file)
-        break
-      }
+  function handlePasteEvent(event: ClipboardEvent) {
+    for (const item of Array.from(event.clipboardData?.items ?? [])) {
+      if (!item.type.startsWith('image/')) continue
+      const file = item.getAsFile()
+      if (!file) continue
+      event.preventDefault()
+      void selectImage(file)
+      return
     }
   }
-
   function clearImage() {
+    selection++
     selectedImage.value = null
   }
 
@@ -132,11 +125,14 @@ export function useInputPanel(options: UseInputPanelOptions) {
   function closeInputPanel() {
     showInput.value = false
     inputText.value = ''
-    selectedImage.value = null
+    clearImage()
   }
 
   async function handleSendMessage() {
-    const rawTextToStore = inputText.value.trim()
+    if (sending.value) return
+    const draft = inputText.value
+    const image = selectedImage.value
+    const rawTextToStore = draft.trim()
     if (!rawTextToStore && !selectedImage.value) return
 
     if (!connectionStore.isConnected) {
@@ -144,6 +140,7 @@ export function useInputPanel(options: UseInputPanelOptions) {
       return
     }
 
+    sending.value = true
     try {
       const content: MessageContent[] = []
 
@@ -151,11 +148,11 @@ export function useInputPanel(options: UseInputPanelOptions) {
         content.push({ type: 'text', text: rawTextToStore })
       }
 
-      if (selectedImage.value) {
-        const file = selectedImage.value.file
+      if (image) {
+        const file = image.file
 
         if (file.size < getImageInlineThresholdBytes()) {
-          const base64 = await fileToBase64(file)
+          const base64 = image.preview
           content.push({ type: 'image', inline: base64 })
         } else {
           showBaseEventStatus(t('main.input.processingImage'), 'info')
@@ -177,8 +174,7 @@ export function useInputPanel(options: UseInputPanelOptions) {
 
       if (result.success) {
         showBaseEventStatus(t('main.input.sent'), 'success')
-        closeInputPanel()
-        inputText.value = ''
+        if (draft === inputText.value && image === selectedImage.value) closeInputPanel()
 
         try {
           await window.electron.history.saveMessage({
@@ -205,11 +201,14 @@ export function useInputPanel(options: UseInputPanelOptions) {
       }
     } catch (error: any) {
       showModelStatus(t('main.input.sendingFailed', { message: error.message }), 'error')
+    } finally {
+      sending.value = false
     }
   }
 
   return {
     showInput,
+    sending,
     inputRef,
     inputStyle,
     inputText,

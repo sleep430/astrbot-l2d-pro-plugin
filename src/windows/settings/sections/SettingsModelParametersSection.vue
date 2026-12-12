@@ -1,54 +1,67 @@
 <template>
-  <SettingsPageScaffold
-    ><template #actions
-      ><n-space
-        ><n-button :loading="loading" @click="refresh">刷新</n-button
-        ><n-button :disabled="!parameters.some(i => i.overridden)" @click="resetAll"
-          >全部恢复</n-button
-        ></n-space
-      ></template
-    >
+  <SettingsPageScaffold>
+    <template #headerExtra>
+      <n-space>
+        <n-button :loading="loading" @click="refresh">{{ $t('params.refresh') }}</n-button>
+        <n-button :disabled="!parameters.some(i => i.overridden)" @click="resetAll">
+          {{ $t('params.resetAll') }}
+        </n-button>
+      </n-space>
+    </template>
     <div class="toolbar">
-      <n-input v-model:value="keyword" clearable placeholder="搜索参数 ID" /><span
-        >{{ filtered.length }} / {{ parameters.length }}</span
-      >
+      <n-input v-model:value="keyword" clearable :placeholder="$t('params.search')" />
+      <span>{{ filtered.length }} / {{ parameters.length }}</span>
     </div>
-    <n-alert v-if="error" type="error">{{ error }}</n-alert
-    ><n-empty v-else-if="!loading && !parameters.length" description="主窗口尚未加载 Live2D 模型" />
+    <n-alert v-if="error" type="error">{{ error }}</n-alert>
+    <n-empty
+      v-else-if="!parameters.length && !loading"
+      :description="$t('settings.model.current.notLoaded')"
+    />
+    <n-empty
+      v-else-if="parameters.length && !filtered.length"
+      :description="$t('settings.search.noResults')"
+    />
     <div v-else class="list">
       <article v-for="item in filtered" :key="item.id" class="row">
         <header>
-          <code>{{ item.id }}</code
-          ><span>{{ fmt(item.minimumValue) }} ～ {{ fmt(item.maximumValue) }}</span>
+          <code>{{ item.id }}</code>
+          <span>{{ fmt(item.minimumValue) }} ～ {{ fmt(item.maximumValue) }}</span>
         </header>
         <div class="controls">
           <input
             type="range"
+            :aria-label="item.id"
             :min="item.minimumValue"
             :max="item.maximumValue"
             :step="step(item)"
             :value="item.value"
             @input="update(item, Number(($event.target as HTMLInputElement).value))"
-          /><n-input-number
+          />
+          <n-input-number
             :value="item.value"
             :min="item.minimumValue"
             :max="item.maximumValue"
             :step="step(item)"
             size="small"
             @update:value="(v: number | null) => v !== null && update(item, v)"
-          /><n-button size="small" :disabled="!item.overridden" @click="reset(item)">恢复</n-button>
+          />
+          <n-button size="small" :disabled="!item.overridden" @click="reset(item)">
+            {{ $t('params.reset') }}
+          </n-button>
         </div>
         <footer>
-          <span>默认 {{ fmt(item.defaultValue) }}</span
-          ><b v-if="item.overridden">实时覆盖中</b>
+          <span>{{ $t('params.default') }} {{ fmt(item.defaultValue) }}</span>
+          <b v-if="item.overridden">{{ $t('params.active') }}</b>
         </footer>
       </article>
-    </div></SettingsPageScaffold
-  >
+    </div>
+  </SettingsPageScaffold>
 </template>
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import SettingsPageScaffold from '../shared/SettingsPageScaffold.vue'
+const { t } = useI18n()
 type Item = {
   id: string
   value: number
@@ -57,10 +70,10 @@ type Item = {
   maximumValue: number
   overridden: boolean
 }
-const parameters = ref<Item[]>([]),
-  keyword = ref(''),
-  loading = ref(false),
-  error = ref('')
+const parameters = ref<Item[]>([])
+const keyword = ref('')
+const loading = ref(false)
+const error = ref('')
 const filtered = computed(() => {
   const q = keyword.value.trim().toLowerCase()
   return q ? parameters.value.filter(i => i.id.toLowerCase().includes(q)) : parameters.value
@@ -72,7 +85,7 @@ async function refresh() {
   error.value = ''
   try {
     const r = await window.electron.model.getParameters()
-    if (!r.success) throw new Error(r.error || '无法读取模型参数')
+    if (!r.success) throw new Error(r.error || t('params.failed'))
     parameters.value = r.parameters ?? []
   } catch (e: any) {
     error.value = e?.message || String(e)
@@ -80,21 +93,30 @@ async function refresh() {
     loading.value = false
   }
 }
-function update(i: Item, v: number) {
-  i.value = Math.min(i.maximumValue, Math.max(i.minimumValue, v))
-  i.overridden = true
-  void window.electron.model.setParameter({ id: i.id, value: i.value })
+async function applyChange(request: Promise<{ success: boolean; error?: string }>, reload = false) {
+  try {
+    const result = await request
+    if (!result.success) throw new Error(result.error || t('params.writeFailed'))
+    if (reload) await refresh()
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : String(reason)
+  }
 }
-function reset(i: Item) {
-  i.value = i.defaultValue
-  i.overridden = false
-  void window.electron.model.clearParameter(i.id)
-  setTimeout(refresh, 60)
+
+function update(item: Item, value: number) {
+  item.value = Math.min(item.maximumValue, Math.max(item.minimumValue, value))
+  item.overridden = true
+  return applyChange(window.electron.model.setParameter({ id: item.id, value: item.value }))
 }
+
+function reset(item: Item) {
+  return applyChange(window.electron.model.clearParameter(item.id), true)
+}
+
 function resetAll() {
-  void window.electron.model.clearParameter()
-  setTimeout(refresh, 60)
+  return applyChange(window.electron.model.clearParameter(), true)
 }
+
 onMounted(refresh)
 </script>
 <style scoped>
@@ -103,7 +125,8 @@ onMounted(refresh)
   grid-template-columns: minmax(220px, 420px) auto;
   gap: 12px;
   align-items: center;
-  margin-bottom: 16px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
 }
 .list {
   display: grid;
@@ -112,9 +135,9 @@ onMounted(refresh)
 }
 .row {
   padding: 14px 16px;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--settings-border);
   border-radius: 12px;
-  background: var(--card-color);
+  background: var(--settings-bg-surface);
 }
 header,
 footer {
@@ -129,7 +152,7 @@ header code {
 }
 header span,
 footer {
-  color: var(--text-color-3);
+  color: var(--color-text-tertiary);
   font-size: 12px;
 }
 .controls {
@@ -141,10 +164,10 @@ footer {
 }
 .controls input {
   width: 100%;
-  accent-color: var(--primary-color);
+  accent-color: var(--color-accent);
 }
 footer b {
-  color: var(--primary-color);
+  color: var(--color-accent);
 }
 @media (max-width: 720px) {
   .controls {

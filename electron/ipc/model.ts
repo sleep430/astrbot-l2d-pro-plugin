@@ -1,9 +1,8 @@
+import { isRendererDevMode } from '../windows/rendererEntry'
 import { ipcMain, dialog, app } from 'electron'
 import { getMainWindow } from '../windows/mainWindow'
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
-import zlib from 'zlib'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { formatCubismAssetIssues, validateCubismModelAssets } from '../utils/cubismAssetManifest'
 import { createCubismModelLoadDescriptor } from '../utils/cubismModelDiscovery'
@@ -11,30 +10,23 @@ import { buildCatalogForAbsoluteModel, ensureModelAliasConfig } from '../utils/m
 import { getAppDataPath } from '../utils/appPaths'
 import { createScopedLogger } from '../utils/logger'
 import { t } from '../../src/i18n/mainProcess'
+import { LIVE2D_EXPRESSION_TYPES } from '../../src/shared/live2dExpressionTypes'
 import {
-  LIVE2D_EXPRESSION_TYPES,
-  createEmptyExpressionTypePresets,
-  isLive2DExpressionType,
-  type Live2DExpressionTypePresetMap
-} from '../../src/shared/live2dExpressionTypes'
-
+  pickBestModelFile,
+  findModelJsonFiles,
+  normalizeModelName,
+  removeDirectoryWithRetry,
+  toPosixPath
+} from '../services/models/files'
+import {
+  readExpressionProfile,
+  normalizeProfileSemanticPresets,
+  buildPresetAliasTags,
+  resolveExpressionProfilePath,
+  type ExpressionProfilePayload
+} from '../services/models/expressionProfile'
+import { importModel } from '../services/models/importModel'
 const logger = createScopedLogger('ipc.model')
-const EXPRESSION_PROFILE_FILE_NAME = 'astrbot.live2d.profile.json'
-
-type ExpressionProfilePayload = {
-  version?: unknown
-  modelId?: unknown
-  aliases?: unknown
-  tags?: unknown
-  semanticPresets?: unknown
-}
-
-type LpkPrepareResult = {
-  sourceDir: string
-  modelName: string
-  tempDir: string
-}
-
 /**
  * 获取模型存储目录
  */
@@ -44,44 +36,6 @@ function getModelsDir(): string {
     return path.join(process.cwd(), 'public', 'models')
   }
   return path.join(getAppDataPath(), 'models')
-}
-
-function toPosixPath(p: string): string {
-  return p.replace(/\\/g, '/')
-}
-
-function findModelFiles(rootDir: string, predicate: (name: string) => boolean): string[] {
-  const results: string[] = []
-
-  function walk(currentDir: string) {
-    const entries = fs.readdirSync(currentDir, { withFileTypes: true })
-    for (const entry of entries) {
-      const fullPath = path.join(currentDir, entry.name)
-      if (entry.isDirectory()) {
-        walk(fullPath)
-        continue
-      }
-      if (!entry.isFile()) continue
-
-      if (predicate(entry.name.toLowerCase())) {
-        results.push(fullPath)
-      }
-    }
-  }
-
-  walk(rootDir)
-  return results
-}
-
-function findModelJsonFiles(rootDir: string): string[] {
-  return findModelFiles(rootDir, lower => lower.endsWith('.model3.json'))
-}
-
-function findCubism2ModelJsonFiles(rootDir: string): string[] {
-  return findModelFiles(
-    rootDir,
-    lower => lower.endsWith('.model.json') && !lower.endsWith('.model3.json')
-  )
 }
 
 export function resolveModelAbsolutePath(modelPath: string): string {
@@ -100,482 +54,6 @@ export function resolveModelAbsolutePath(modelPath: string): string {
   }
 
   throw new Error(t('error.unsupportedModelPathFormat', { path: normalized }))
-}
-
-function resolveModelDirectory(modelAbsolutePath: string): string {
-  return path.dirname(modelAbsolutePath)
-}
-
-function resolveExpressionProfilePath(modelAbsolutePath: string): string {
-  return path.join(resolveModelDirectory(modelAbsolutePath), EXPRESSION_PROFILE_FILE_NAME)
-}
-
-async function readExpressionProfile(profilePath: string): Promise<ExpressionProfilePayload> {
-  try {
-    const text = await fs.promises.readFile(profilePath, 'utf8')
-    const payload = JSON.parse(text)
-    return payload && typeof payload === 'object' && !Array.isArray(payload)
-      ? (payload as ExpressionProfilePayload)
-      : {}
-  } catch (error: any) {
-    if (error?.code === 'ENOENT') {
-      return {}
-    }
-    throw error
-  }
-}
-
-function normalizeStringArray(value: unknown): string[] {
-  const rawItems = Array.isArray(value) ? value : [value]
-  const seen = new Set<string>()
-  const result: string[] = []
-
-  for (const item of rawItems) {
-    if (typeof item !== 'string') {
-      continue
-    }
-
-    const normalized = item.trim()
-    if (!normalized) {
-      continue
-    }
-
-    const key = normalized.toLowerCase()
-    if (seen.has(key)) {
-      continue
-    }
-
-    seen.add(key)
-    result.push(normalized)
-  }
-
-  return result
-}
-
-function normalizeProfileSemanticPresets(
-  value: unknown,
-  validExpressionIds: Set<string>
-): Live2DExpressionTypePresetMap {
-  const presets = createEmptyExpressionTypePresets()
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return presets
-  }
-
-  for (const [key, rawItems] of Object.entries(value)) {
-    const presetKey = key.trim().toLowerCase()
-    if (!isLive2DExpressionType(presetKey)) {
-      continue
-    }
-
-    presets[presetKey] = normalizeStringArray(rawItems).filter(item => validExpressionIds.has(item))
-  }
-
-  return presets
-}
-
-function normalizeRequestedExpressionPresets(
-  value: unknown,
-  validExpressionIds: Set<string>
-): Live2DExpressionTypePresetMap {
-  const presets = createEmptyExpressionTypePresets()
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return presets
-  }
-
-  for (const [key, rawItems] of Object.entries(value)) {
-    const presetKey = key.trim().toLowerCase()
-    if (!isLive2DExpressionType(presetKey)) {
-      continue
-    }
-
-    presets[presetKey] = normalizeStringArray(rawItems).filter(item => validExpressionIds.has(item))
-  }
-
-  return presets
-}
-
-function buildPresetAliasTags(presets: Live2DExpressionTypePresetMap): Record<string, string[]> {
-  const tags: Record<string, string[]> = {}
-
-  for (const type of LIVE2D_EXPRESSION_TYPES) {
-    for (const expressionId of presets[type]) {
-      if (!tags[expressionId]) {
-        tags[expressionId] = []
-      }
-      if (!tags[expressionId].includes(type)) {
-        tags[expressionId].push(type)
-      }
-    }
-  }
-
-  return tags
-}
-
-function normalizeModelName(
-  rawName: unknown
-): { success: true; value: string } | { success: false; error: string } {
-  if (typeof rawName !== 'string' || !rawName.trim()) {
-    return { success: false, error: t('error.modelNameEmpty') }
-  }
-
-  const trimmed = rawName.trim()
-  const normalized = path.basename(trimmed)
-  if (normalized !== trimmed || normalized === '.' || normalized === '..') {
-    return { success: false, error: t('error.modelNameIllegal') }
-  }
-
-  return { success: true, value: normalized }
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise(resolve => {
-    setTimeout(resolve, ms)
-  })
-}
-
-function isRetryableDeleteError(error: unknown): boolean {
-  const code =
-    typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : ''
-  return code === 'ENOTEMPTY' || code === 'EPERM' || code === 'EBUSY' || code === 'EACCES'
-}
-
-async function removeDirectoryWithRetry(targetDir: string): Promise<void> {
-  const maxAttempts = 6
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      await fs.promises.rm(targetDir, {
-        recursive: true,
-        force: true,
-        maxRetries: 8,
-        retryDelay: 120
-      })
-
-      if (!fs.existsSync(targetDir)) {
-        return
-      }
-
-      const remainingEntries = await fs.promises.readdir(targetDir)
-      if (remainingEntries.length === 0) {
-        await fs.promises.rmdir(targetDir).catch(() => {})
-        return
-      }
-
-      const error = new Error(`目录仍包含未删除条目: ${remainingEntries.slice(0, 5).join(', ')}`)
-      ;(error as NodeJS.ErrnoException).code = 'ENOTEMPTY'
-      throw error
-    } catch (error) {
-      if (!isRetryableDeleteError(error) || attempt === maxAttempts) {
-        throw error
-      }
-
-      await delay(attempt * 180)
-    }
-  }
-}
-
-function lpkSafeName(value: unknown, fallback = 'model'): string {
-  const safe = String(value || fallback || 'model')
-    .replace(/\.(lpk|model3|json|exp3|motion3)$/gi, '')
-    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
-    .trim()
-    .replace(/[. ]+$/g, '')
-  return safe || fallback || 'model'
-}
-
-function lpkUniquePath(requestedPath: string, usedPaths: Set<string>): string {
-  const normalized = requestedPath.replace(/\\/g, '/')
-  const extensionIndex = normalized.lastIndexOf('.')
-  const basename = extensionIndex > 0 ? normalized.slice(0, extensionIndex) : normalized
-  const extension = extensionIndex > 0 ? normalized.slice(extensionIndex) : ''
-  let candidate = normalized
-  let suffix = 1
-
-  while (usedPaths.has(candidate.toLowerCase())) {
-    candidate = `${basename}_${suffix++}${extension}`
-  }
-
-  usedPaths.add(candidate.toLowerCase())
-  return candidate
-}
-
-function lpkEnsureInside(rootDir: string, relativePath: string): string {
-  const resolvedRoot = path.resolve(rootDir)
-  const resolvedPath = path.resolve(rootDir, relativePath)
-  const rootWithSep = resolvedRoot.endsWith(path.sep) ? resolvedRoot : resolvedRoot + path.sep
-  if (!resolvedPath.toLowerCase().startsWith(rootWithSep.toLowerCase())) {
-    throw new Error('LPK 包含不安全路径')
-  }
-  return resolvedPath
-}
-
-function lpkExtractZip(lpkPath: string, targetDir: string): void {
-  const buffer = fs.readFileSync(lpkPath)
-  let eocdOffset = -1
-  for (let offset = buffer.length - 22; offset >= Math.max(0, buffer.length - 66000); offset--) {
-    if (buffer.readUInt32LE(offset) === 0x06054b50) {
-      eocdOffset = offset
-      break
-    }
-  }
-
-  if (eocdOffset < 0) {
-    throw new Error('LPK ZIP 目录损坏')
-  }
-
-  const entryCount = buffer.readUInt16LE(eocdOffset + 10)
-  let centralOffset = buffer.readUInt32LE(eocdOffset + 16)
-  fs.mkdirSync(targetDir, { recursive: true })
-
-  for (let index = 0; index < entryCount; index++) {
-    if (buffer.readUInt32LE(centralOffset) !== 0x02014b50) {
-      throw new Error('LPK ZIP 中央目录损坏')
-    }
-
-    const compressionMethod = buffer.readUInt16LE(centralOffset + 10)
-    const compressedSize = buffer.readUInt32LE(centralOffset + 20)
-    const fileNameLength = buffer.readUInt16LE(centralOffset + 28)
-    const extraLength = buffer.readUInt16LE(centralOffset + 30)
-    const commentLength = buffer.readUInt16LE(centralOffset + 32)
-    const localHeaderOffset = buffer.readUInt32LE(centralOffset + 42)
-    const entryName = buffer
-      .slice(centralOffset + 46, centralOffset + 46 + fileNameLength)
-      .toString('utf8')
-      .replace(/\\/g, '/')
-
-    centralOffset += 46 + fileNameLength + extraLength + commentLength
-    if (!entryName || entryName.endsWith('/')) {
-      continue
-    }
-
-    const normalizedEntryName = path.normalize(entryName)
-    if (path.isAbsolute(normalizedEntryName) || normalizedEntryName.split(/[\\/]+/).includes('..')) {
-      throw new Error('LPK 包含不安全路径')
-    }
-
-    if (buffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
-      throw new Error('LPK ZIP 本地文件头损坏')
-    }
-
-    const localFileNameLength = buffer.readUInt16LE(localHeaderOffset + 26)
-    const localExtraLength = buffer.readUInt16LE(localHeaderOffset + 28)
-    const dataStart = localHeaderOffset + 30 + localFileNameLength + localExtraLength
-    const compressedData = buffer.slice(dataStart, dataStart + compressedSize)
-    let fileData: Buffer
-    if (compressionMethod === 0) {
-      fileData = compressedData
-    } else if (compressionMethod === 8) {
-      fileData = zlib.inflateRawSync(compressedData)
-    } else {
-      throw new Error(`LPK ZIP 压缩方式不支持: ${compressionMethod}`)
-    }
-
-    const outputPath = lpkEnsureInside(targetDir, normalizedEntryName)
-    fs.mkdirSync(path.dirname(outputPath), { recursive: true })
-    fs.writeFileSync(outputPath, fileData)
-  }
-}
-
-function lpkHash(value: string): number {
-  let hash = 0
-  for (const char of String(value)) {
-    hash = (Math.imul(hash, 31) + (char.codePointAt(0) ?? 0)) | 0
-  }
-  return hash
-}
-
-function lpkDecrypt(buffer: Buffer, seed: number): Buffer {
-  const output = Buffer.allocUnsafe(buffer.length)
-  for (let offset = 0; offset < buffer.length; offset += 1024) {
-    let random = seed
-    const end = Math.min(offset + 1024, buffer.length)
-    for (let index = offset; index < end; index++) {
-      random = Math.floor((2531011 + 214013 * random) / 65536) & 65535
-      output[index] = (random & 255) ^ buffer[index]
-    }
-  }
-  return output
-}
-
-function lpkReadJson(input: Buffer | string, label = ''): any {
-  try {
-    const text = Buffer.isBuffer(input) ? input.toString('utf8') : fs.readFileSync(input, 'utf8')
-    return JSON.parse(text)
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    throw new Error(`LPK JSON 解析失败 ${label}: ${message}`)
-  }
-}
-
-function lpkFindManifest(extractDir: string): any {
-  const entries = fs.readdirSync(extractDir, { withFileTypes: true })
-  for (const entry of entries) {
-    if (!entry.isFile() || entry.name.toLowerCase().endsWith('.bin3')) {
-      continue
-    }
-
-    const filePath = path.join(extractDir, entry.name)
-    try {
-      const json = lpkReadJson(filePath, entry.name)
-      if (json && json.type === 'STD2_0' && json.id) {
-        return json
-      }
-    } catch {
-      // Non-manifest entries are ignored.
-    }
-  }
-
-  throw new Error('没有找到 Live2DViewerEX LPK 清单')
-}
-
-async function prepareLpkImport(sourcePath: string, requestedModelName: string): Promise<LpkPrepareResult | null> {
-  const lpkPath = String(sourcePath || '')
-  if (!lpkPath.toLowerCase().endsWith('.lpk')) {
-    return null
-  }
-
-  if (!fs.existsSync(lpkPath) || !fs.statSync(lpkPath).isFile()) {
-    throw new Error('请选择有效的 LPK 文件')
-  }
-
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'l2dpro-lpk-'))
-  const extractDir = path.join(tempDir, 'extract')
-  const modelDir = path.join(tempDir, 'model')
-
-  try {
-    lpkExtractZip(lpkPath, extractDir)
-    fs.mkdirSync(modelDir, { recursive: true })
-
-    const manifest = lpkFindManifest(extractDir)
-    const costume = manifest.list?.[0]?.costume?.[0]
-    if (!costume?.path) {
-      throw new Error('LPK 清单没有模型入口')
-    }
-
-    const manifestId = String(manifest.id)
-    const readEncryptedResource = (resourcePath: string): Buffer => {
-      const absolutePath = lpkEnsureInside(extractDir, resourcePath)
-      if (!fs.existsSync(absolutePath)) {
-        throw new Error(`LPK 缺少资源: ${resourcePath}`)
-      }
-      return lpkDecrypt(fs.readFileSync(absolutePath), lpkHash(manifestId + resourcePath))
-    }
-
-    const modelJson = lpkReadJson(readEncryptedResource(costume.path), costume.path)
-    const fileReferences = modelJson.FileReferences || (modelJson.FileReferences = {})
-    const usedPaths = new Set<string>()
-    const convertedPaths = new Map<string, string>()
-
-    const writeResource = (resourcePath: string, outputPath: string): string => {
-      if (!resourcePath) {
-        return ''
-      }
-      const cached = convertedPaths.get(resourcePath)
-      if (cached) {
-        return cached
-      }
-
-      const uniquePath = lpkUniquePath(outputPath.replace(/\\/g, '/'), usedPaths)
-      const targetPath = path.join(modelDir, uniquePath)
-      fs.mkdirSync(path.dirname(targetPath), { recursive: true })
-      fs.writeFileSync(targetPath, readEncryptedResource(resourcePath))
-      convertedPaths.set(resourcePath, uniquePath)
-      return uniquePath
-    }
-
-    if (fileReferences.Moc) {
-      fileReferences.Moc = writeResource(fileReferences.Moc, 'Moc.moc3')
-    }
-    if (Array.isArray(fileReferences.Textures)) {
-      fileReferences.Textures = fileReferences.Textures.map((texture: string, index: number) =>
-        writeResource(texture, `Textures/texture_${String(index).padStart(2, '0')}.png`)
-      )
-    }
-    if (fileReferences.Physics) {
-      fileReferences.Physics = writeResource(fileReferences.Physics, 'Physics.json')
-    }
-    if (fileReferences.PhysicsV2?.File) {
-      const physicsPath = writeResource(fileReferences.PhysicsV2.File, 'Physics.json')
-      fileReferences.PhysicsV2.File = physicsPath
-      if (!fileReferences.Physics) {
-        fileReferences.Physics = physicsPath
-      }
-    }
-    if (fileReferences.Pose) {
-      fileReferences.Pose = writeResource(fileReferences.Pose, 'Pose.json')
-    }
-    if (fileReferences.UserData) {
-      fileReferences.UserData = writeResource(fileReferences.UserData, 'UserData.json')
-    }
-    if (Array.isArray(fileReferences.Expressions)) {
-      fileReferences.Expressions = fileReferences.Expressions.map((entry: any, index: number) => {
-        if (entry?.File) {
-          entry.File = writeResource(
-            entry.File,
-            `Expressions/${lpkSafeName(entry.Name || `Expression_${index}`, `Expression_${index}`)}.exp3.json`
-          )
-        }
-        return entry
-      })
-    }
-    if (fileReferences.Motions && typeof fileReferences.Motions === 'object') {
-      for (const [group, motions] of Object.entries(fileReferences.Motions)) {
-        if (!Array.isArray(motions)) {
-          continue
-        }
-        motions.forEach((entry: any, index: number) => {
-          if (entry?.File) {
-            entry.File = writeResource(
-              entry.File,
-              `Motions/${lpkSafeName(`${group}_${entry.Name || index}`, `motion_${index}`)}.motion3.json`
-            )
-          }
-        })
-      }
-    }
-
-    const modelName = lpkSafeName(
-      String(requestedModelName || path.basename(lpkPath, path.extname(lpkPath))).replace(/\.lpk$/i, ''),
-      lpkSafeName(manifest.name || manifest.list?.[0]?.character || costume.name || 'model')
-    )
-    const modelFileName = `${modelName}.model3.json`
-    fs.writeFileSync(path.join(modelDir, modelFileName), JSON.stringify(modelJson, null, 2), 'utf8')
-    return { sourceDir: modelDir, modelName, tempDir }
-  } catch (error) {
-    await removeDirectoryWithRetry(tempDir).catch(() => {})
-    throw error
-  }
-}
-
-function pickBestModelFile(rootDir: string, absoluteFiles: string[]): string {
-  const rootName = path.basename(rootDir).toLowerCase()
-
-  function score(filePath: string): number {
-    const rel = path.relative(rootDir, filePath)
-    const depth = rel.split(path.sep).length - 1
-    const base = path.basename(filePath).toLowerCase()
-    const name = base.replace(/\.model3\.json$/i, '')
-
-    let s = 0
-    s += 200
-    s += Math.max(0, 30 - depth * 10) // 越靠近根目录越优先
-
-    if (name === rootName) s += 60
-    else if (name.includes(rootName)) s += 30
-
-    // 略微偏好更短的相对路径（更像主文件）
-    s += Math.max(0, 20 - rel.length / 10)
-
-    return s
-  }
-
-  const sorted = [...absoluteFiles].sort((a, b) => {
-    const diff = score(b) - score(a)
-    if (diff !== 0) return diff
-    return path.relative(rootDir, a).localeCompare(path.relative(rootDir, b))
-  })
-
-  return sorted[0]
 }
 
 /**
@@ -641,124 +119,9 @@ ipcMain.handle('model:selectFolder', async () => {
 /**
  * 导入模型
  */
-ipcMain.handle('model:import', async (_event, sourceDir: string, modelName: string) => {
-  const timer = logger.timer('import', { sourceDir, modelName })
-  let lpkTempDir = ''
-  try {
-    const preparedLpk = await prepareLpkImport(sourceDir, modelName)
-    if (preparedLpk) {
-      sourceDir = preparedLpk.sourceDir
-      modelName = preparedLpk.modelName
-      lpkTempDir = preparedLpk.tempDir
-    }
-
-    const normalizedModelName = normalizeModelName(modelName)
-    if (!normalizedModelName.success) {
-      timer.done({ success: false, reason: 'invalid_model_name', error: normalizedModelName.error })
-      return { success: false, error: normalizedModelName.error }
-    }
-
-    const sourceType = lpkTempDir ? 'lpk' : 'folder'
-
-    if (!fs.existsSync(sourceDir) || !fs.statSync(sourceDir).isDirectory()) {
-      timer.done({ success: false, reason: 'invalid_source_dir' })
-      return { success: false, error: t('error.selectValidModelFolder') }
-    }
-
-    // 自动识别模型文件（仅支持 .model3.json）
-    const modelFiles = findModelJsonFiles(sourceDir)
-    if (modelFiles.length === 0) {
-      const cubism2Files = findCubism2ModelJsonFiles(sourceDir)
-      if (cubism2Files.length > 0) {
-        timer.done({
-          success: false,
-          reason: 'cubism2_model_detected',
-          cubism2ModelCount: cubism2Files.length
-        })
-        return { success: false, error: t('error.cubism2ModelUnsupported') }
-      }
-      timer.done({ success: false, reason: 'model3_not_found' })
-      return { success: false, error: t('error.model3NotFound') }
-    }
-    const chosenModelFile = pickBestModelFile(sourceDir, modelFiles)
-    logger.debug('import.model_file_selected', {
-      sourceDir,
-      modelFileCount: modelFiles.length,
-      chosenModelFile,
-      sourceType
-    })
-    const validationResult = validateCubismModelAssets(chosenModelFile)
-    const requiredIssues = validationResult.issues.filter(issue => issue.severity === 'required')
-    const optionalIssues = validationResult.issues.filter(issue => issue.severity === 'optional')
-
-    if (requiredIssues.length > 0) {
-      timer.done({
-        success: false,
-        reason: 'required_assets_missing',
-        chosenModelFile,
-        requiredIssues: formatCubismAssetIssues(requiredIssues),
-        optionalIssueCount: optionalIssues.length
-      })
-      return {
-        success: false,
-        error: `${t('error.modelResourceIncomplete')}：${formatCubismAssetIssues(requiredIssues).join(', ')}`
-      }
-    }
-
-    // 创建目标目录
-    const modelsDir = getModelsDir()
-    const targetDir = path.join(modelsDir, normalizedModelName.value)
-    if (!fs.existsSync(targetDir)) {
-      fs.mkdirSync(targetDir, { recursive: true })
-    }
-
-    // 复制整个模型目录
-    const resolvedSource = path.resolve(sourceDir).toLowerCase()
-    const resolvedTarget = path.resolve(targetDir).toLowerCase()
-    if (resolvedSource !== resolvedTarget) {
-      logger.info('import.copy.start', { sourceDir, targetDir })
-      await copyDirectory(sourceDir, targetDir)
-      logger.info('import.copy.success', { sourceDir, targetDir })
-    }
-
-    const relChosen = toPosixPath(path.relative(sourceDir, chosenModelFile))
-    const modelPath = app.isPackaged
-      ? pathToFileURL(path.join(targetDir, relChosen)).toString()
-      : `/models/${normalizedModelName.value}/${relChosen}`
-    const response = {
-      success: true,
-      modelPath,
-      chosenFile: relChosen,
-      modelFiles: modelFiles.map(f => toPosixPath(path.relative(sourceDir, f))),
-      warnings: [...formatCubismAssetIssues(optionalIssues), ...validationResult.discoveryWarnings],
-      manifest: validationResult.manifest,
-      sourceType
-    }
-    timer.done({
-      success: true,
-      modelName: normalizedModelName.value,
-      sourceDir,
-      targetDir,
-      chosenFile: relChosen,
-      modelFileCount: modelFiles.length,
-      optionalIssueCount: optionalIssues.length,
-      discoveryWarningCount: validationResult.discoveryWarnings.length,
-      sourceType
-    })
-    return response
-  } catch (error: any) {
-    console.error('[IPC] 导入模型失败:', error)
-    timer.fail(error)
-    return { success: false, error: error.message }
-  } finally {
-    if (lpkTempDir) {
-      await removeDirectoryWithRetry(lpkTempDir).catch(error => {
-        console.warn('[IPC] 清理 LPK 临时目录失败:', error)
-      })
-    }
-  }
-})
-
+ipcMain.handle('model:import', (_event, sourceDir: string, modelName: string) =>
+  importModel(sourceDir, modelName, getModelsDir(), !isRendererDevMode())
+)
 /**
  * 获取已导入的模型列表
  */
@@ -784,7 +147,7 @@ ipcMain.handle('model:getList', async () => {
           const rel = toPosixPath(path.relative(modelDir, modelFile))
           models.push({
             name: dir.name,
-            path: app.isPackaged
+            path: !isRendererDevMode()
               ? pathToFileURL(modelFile).toString()
               : `/models/${dir.name}/${rel}`
           })
@@ -924,7 +287,7 @@ ipcMain.handle(
       const validExpressionIds = new Set(
         descriptor.compatibilityManifest.expressions.map(entry => entry.id)
       )
-      const presets = normalizeRequestedExpressionPresets(rawPresets, validExpressionIds)
+      const presets = normalizeProfileSemanticPresets(rawPresets, validExpressionIds)
       const profilePath = resolveExpressionProfilePath(modelAbsolutePath)
       const profile = await readExpressionProfile(profilePath)
       const nextProfile: ExpressionProfilePayload = {
@@ -1024,19 +387,3 @@ ipcMain.handle('model:load', async (_event, modelPath: string) => {
     return { success: false, error: error.message }
   }
 })
-
-async function copyDirectory(source: string, target: string): Promise<void> {
-  const entries = await fs.promises.readdir(source, { withFileTypes: true })
-
-  for (const entry of entries) {
-    const sourcePath = path.join(source, entry.name)
-    const targetPath = path.join(target, entry.name)
-
-    if (entry.isDirectory()) {
-      await fs.promises.mkdir(targetPath, { recursive: true })
-      await copyDirectory(sourcePath, targetPath)
-    } else {
-      await fs.promises.copyFile(sourcePath, targetPath)
-    }
-  }
-}

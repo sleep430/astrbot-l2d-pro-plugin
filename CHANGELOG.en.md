@@ -1,3 +1,10 @@
+## [2.0.0] - 2026-12-12
+
+- Redesigned the welcome screen, model library, chat input and settings search.
+- Restored click bindings, timed expression returns and interaction tests in the source build.
+- Fixed parameter names, local startup, duplicate handshakes and reconnection.
+- Added bundle verification and a Windows x64 ZIP.
+
 # Changelog
 
 ## [1.5.0] - 2026-06-12

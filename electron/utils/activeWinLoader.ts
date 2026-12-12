@@ -20,20 +20,26 @@ let loadAttempted = false
 function findBindingPath(): string | null {
   const platform = process.platform
   const arch = process.arch
-  // active-win 的 package.json binary.napi_versions = [3, 6]，实际预构建用 napi-6
-  const dir = `napi-6-${platform}-unknown-${arch}`
   const fileName = 'node-active-win.node'
 
   const appPath = app.getAppPath()
   // asarUnpack: ["**/*.node"] 将 .node 文件提取到 app.asar.unpacked/
   const unpackedBase = appPath.replace('app.asar', 'app.asar.unpacked')
 
-  const candidates = [
-    // 打包后（ASAR 解包目录）
-    path.join(unpackedBase, 'node_modules', 'active-win', 'lib', 'binding', dir, fileName),
-    // 开发模式（项目根目录下）
-    path.join(appPath, 'node_modules', 'active-win', 'lib', 'binding', dir, fileName)
-  ]
+  // active-win 9 使用 N-API 9，兼容旧发行包中的 N-API 6。
+  const candidates = [9, 6].flatMap(version =>
+    [...new Set([unpackedBase, appPath])].map(root =>
+      path.join(
+        root,
+        'node_modules',
+        'active-win',
+        'lib',
+        'binding',
+        `napi-${version}-${platform}-unknown-${arch}`,
+        fileName
+      )
+    )
+  )
 
   for (const p of candidates) {
     try {

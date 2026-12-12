@@ -20,7 +20,7 @@
           :placeholder="$t('settings.search.placeholder')"
           @keydown.down.prevent="moveHighlight(1)"
           @keydown.up.prevent="moveHighlight(-1)"
-          @keydown.enter.prevent="selectHighlighted"
+          @keydown.enter="!$event.isComposing && selectHighlighted()"
           @keydown.esc="visible = false"
         />
       </div>
@@ -31,6 +31,7 @@
           :key="item.id"
           class="settings-command-palette__item"
           :class="{ 'settings-command-palette__item--active': index === highlightIndex }"
+          :aria-selected="index === highlightIndex"
           role="option"
           @mouseenter="highlightIndex = index"
           @click="selectItem(item)"
@@ -91,6 +92,13 @@ function moveHighlight(delta: number) {
     (highlightIndex.value + delta + filtered.value.length) % filtered.value.length
 }
 
+watch(highlightIndex, async () => {
+  await nextTick()
+  inputRef.value
+    ?.closest('[role=dialog]')
+    ?.querySelector('[aria-selected=true]')
+    ?.scrollIntoView({ block: 'nearest' })
+})
 function selectItem(item: SettingsSearchItem) {
   emit('select', item.group, item.child)
   visible.value = false

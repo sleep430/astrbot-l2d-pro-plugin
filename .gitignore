@@ -55,6 +55,8 @@ Desktop.ini
 userData/
 
 # Live2D 模型资源（不上传用户导入的模型）
+dist/models/*
+!dist/models/.gitkeep
 public/models/*
 !public/models/.gitkeep
 *.lpk
@@ -92,3 +94,6 @@ optimization_tasks.csv
 
 
 CLAUDE.md
+
+# 本机已有的桌面应用副本及其用户数据
+/l2d桌面端副本/

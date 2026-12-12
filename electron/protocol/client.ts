@@ -137,9 +137,11 @@ export class L2DBridgeClient extends EventEmitter {
           reject
         }
 
-        this.ws = new WebSocket(normalizedUrl)
+        const socket = new WebSocket(normalizedUrl)
+        this.ws = socket
 
-        this.ws.on('open', () => {
+        socket.on('open', () => {
+          if (socket !== this.ws) return
           console.log('[L2D] WebSocket 已连接')
           logger.info('socket.open', { url: this.url })
           options.onSocketOpen?.()
@@ -147,7 +149,8 @@ export class L2DBridgeClient extends EventEmitter {
           this.startHandshakeTimeout(options.handshakeTimeoutMs)
         })
 
-        this.ws.on('message', (data: Buffer) => {
+        socket.on('message', (data: Buffer) => {
+          if (socket !== this.ws) return
           try {
             const packet: BasePacket = JSON.parse(data.toString())
             this.handlePacket(packet)
@@ -157,19 +160,22 @@ export class L2DBridgeClient extends EventEmitter {
           }
         })
 
-        this.ws.on('close', (code, reason) => {
+        socket.on('close', (code, reason) => {
+          if (socket !== this.ws) return
+          const wasReady = this.ready
           const disconnectInfo = this.handleSocketClose(code, reason.toString())
           if (this.pendingOpen) {
             this.rejectPendingOpen(createOpenCloseError(disconnectInfo))
             return
           }
 
-          if (this.ready || disconnectInfo.errorCode || disconnectInfo.errorMessage) {
+          if (wasReady || disconnectInfo.errorCode || disconnectInfo.errorMessage) {
             this.emit('disconnected', disconnectInfo)
           }
         })
 
-        this.ws.on('error', error => {
+        socket.on('error', error => {
+          if (socket !== this.ws) return
           console.error('[L2D] WebSocket 错误:', error)
           logger.error('socket.error', error, { url: this.url })
           if (this.pendingOpen) {
@@ -256,10 +262,6 @@ export class L2DBridgeClient extends EventEmitter {
     this.ready = false
     this.ws = null
     this.resetSessionState()
-
-    if (!wasReady && !this.pendingOpen) {
-      return disconnectInfo
-    }
 
     return disconnectInfo
   }

@@ -3,12 +3,15 @@ import path from 'path'
 
 export type RendererEntryName = 'main' | 'settings' | 'welcome'
 
-const RENDERER_DEV_SERVER_URL = 'http://localhost:5173/'
+const RENDERER_DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173/'
 const ALLOWED_EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:'])
 const guardedWindows = new WeakSet<BrowserWindow>()
 
 export function isRendererDevMode(): boolean {
-  return process.env.NODE_ENV === 'development' || !app.isPackaged
+  return (
+    !app.isPackaged &&
+    Boolean(process.env.VITE_DEV_SERVER_URL || process.env.NODE_ENV === 'development')
+  )
 }
 
 export function isTrustedRendererUrl(rawUrl: string): boolean {

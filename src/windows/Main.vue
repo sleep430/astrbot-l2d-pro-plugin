@@ -115,6 +115,7 @@
       <div
         v-if="modelStatus"
         class="model-status-toast"
+        role="status"
         :class="modelStatus.type"
         :style="modelStatusStyle"
       >
@@ -156,8 +157,12 @@
         <!-- 图片预览 (悬浮) -->
         <Transition name="fade">
           <div v-if="selectedImage" class="image-preview-floating">
-            <img :src="selectedImage.preview" alt="Preview" />
-            <button class="close-image-btn" @click="clearImage">
+            <img :src="selectedImage.preview" :alt="selectedImage.file.name" />
+            <button
+              class="close-image-btn"
+              :aria-label="$t('main.input.removeImage')"
+              @click="clearImage"
+            >
               <X :size="12" />
             </button>
           </div>
@@ -174,7 +179,9 @@
             v-model="inputText"
             class="transparent-input"
             :placeholder="$t('main.input.placeholder')"
-            @keydown.enter.exact="handleSendMessage"
+            :aria-label="$t('main.input.placeholder')"
+            @keydown.enter.exact="!$event.isComposing && handleSendMessage()"
+            @keydown.esc="!$event.isComposing && closeInputPanel()"
             @paste="handlePasteEvent"
           />
 
@@ -202,10 +209,11 @@
 
             <button
               class="icon-btn send-btn"
+              :disabled="sending || (!inputText.trim() && !selectedImage)"
               :title="$t('main.input.send')"
               @click="handleSendMessage"
             >
-              <SendHorizontal :size="20" />
+              <Loader2 v-if="sending" class="spin" :size="18" /><SendHorizontal v-else :size="18" />
             </button>
           </div>
         </div>
@@ -218,7 +226,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
-import type { PerformElement, PerformSequence, StateModelPayload } from '@/types/protocol'
+import type { StateModelPayload } from '@/types/protocol'
 import { useConnectionStore } from '@/stores/connection'
 import { useModelStore } from '@/stores/model'
 import { useThemeStore } from '@/stores/theme'
@@ -238,7 +246,6 @@ import {
 } from 'lucide-vue-next'
 import Live2DCanvas from '@/components/Live2D/Canvas.vue'
 import MediaPlayer from '@/components/MediaPlayer.vue'
-import { PerformanceQueue } from '@/utils/PerformanceQueue'
 import { getGlobalPerformanceMonitor } from '@/utils/PerformanceMonitor'
 import {
   ADVANCED_SETTINGS_KEY,
@@ -246,24 +253,27 @@ import {
   loadAdvancedSettings,
   type AdvancedSettings
 } from '@/utils/advancedSettings'
-import { resolvePerformMediaSource, splitPerformSequenceForBubble } from '@/utils/bubbleContent'
+
 import { configureMarked, renderBubbleMarkdown } from '@/utils/markedLatex'
 import { extractModelThemeColor } from '@/utils/modelTheme'
 import { sleep } from '@/utils/async'
 import { rgbToHexString } from '@/utils/color'
-import type { CubismExpressionRequest, CubismHitAreaInfo } from '@/utils/cubism'
+import type { CubismExpressionRequest } from '@/utils/cubism'
 import { useBubbleStack } from './composables/useBubbleStack'
 import { useRecording } from './composables/useRecording'
 import { useRadialMenu } from './composables/useRadialMenu'
 import { useInputPanel, type FloatingOverlayStyle } from './composables/useInputPanel'
-import { useAudioWaiters } from './composables/useAudioWaiters'
-import { summarizePerformPayloadForLog } from './composables/performElementSummary'
-import { recordPerformanceHistory } from './composables/performanceHistoryRecorder'
+import { usePerformancePlayback } from './composables/usePerformancePlayback'
 
 import { convertModelInfoToV2, shouldUseV2Protocol } from '@/utils/modelInfoConverter'
-import { parseMotionIdParts } from '@/shared/modelAliasMerge'
 import { AliasMapper } from '@electron/utils/aliasMapper'
-import { IdleManager } from '@electron/services/idleManager'
+
+import { useModelPlayback } from './composables/useModelPlayback'
+import {
+  LIVE2D_CLICK_INTERACTION_SETTINGS_KEY,
+  loadLive2DClickSettings,
+  type Live2DModelClickPayload
+} from '@/shared/modelClick'
 
 const connectionStore = useConnectionStore()
 const modelStore = useModelStore()
@@ -277,8 +287,6 @@ const live2dCanvasRef = ref<InstanceType<typeof Live2DCanvas> | null>(null)
 const mediaPlayerRef = ref<InstanceType<typeof MediaPlayer>>()
 
 const mainWindowDisposers: Unsubscribe[] = []
-
-const { waitForNextAudioEnd, resolveNextAudioWaiter, releaseAllAudioWaiters } = useAudioWaiters()
 
 const themeRgb = computed(() => sourceRgb.value)
 const mainWindowStyle = computed(() => ({
@@ -303,120 +311,7 @@ let hasOpenedModelLibraryWindow = false
 
 const advancedSettings = ref<AdvancedSettings>(loadAdvancedSettings())
 
-const LIVE2D_CLICK_INTERACTION_SETTINGS_KEY = 'live2d_click_interaction_settings'
-
-type Live2DClickZone = 'head' | 'body'
-
-type Live2DClickSettings = {
-  enabled: boolean
-  headEnabled: boolean
-  bodyEnabled: boolean
-  headMotionGroup: string
-  headMotionIndex: number
-  headExpression: string
-  bodyMotionGroup: string
-  bodyMotionIndex: number
-  bodyExpression: string
-  cooldownMs: number
-  fadeMs: number
-  priority: number
-  expressionAutoReturnEnabled: boolean
-  expressionAutoReturnSeconds: number
-  expressionReturnFadeMs: number
-  showToast: boolean
-  fallbackToFirst: boolean
-  headRatio: number
-}
-
-type Live2DModelClickPayload = {
-  x: number
-  y: number
-  hitArea?: CubismHitAreaInfo | null
-}
-
-function createDefaultLive2DClickSettings(): Live2DClickSettings {
-  return {
-    enabled: false,
-    headEnabled: true,
-    bodyEnabled: true,
-    headMotionGroup: '',
-    headMotionIndex: 0,
-    headExpression: '',
-    bodyMotionGroup: '',
-    bodyMotionIndex: 0,
-    bodyExpression: '',
-    cooldownMs: 800,
-    fadeMs: 200,
-    priority: 2,
-    expressionAutoReturnEnabled: true,
-    expressionAutoReturnSeconds: 3,
-    expressionReturnFadeMs: 300,
-    showToast: false,
-    fallbackToFirst: true,
-    headRatio: 0.45
-  }
-}
-
-function finiteNumber(value: unknown, fallback: number, min: number, max: number): number {
-  const numeric = typeof value === 'number' ? value : Number(value)
-  if (!Number.isFinite(numeric)) {
-    return fallback
-  }
-  return Math.min(max, Math.max(min, numeric))
-}
-
-function normalizeLive2DClickSettings(value: unknown): Live2DClickSettings {
-  const defaults = createDefaultLive2DClickSettings()
-  const source = value && typeof value === 'object' ? (value as Partial<Live2DClickSettings>) : {}
-
-  return {
-    ...defaults,
-    ...source,
-    enabled: Boolean(source.enabled ?? defaults.enabled),
-    headEnabled: Boolean(source.headEnabled ?? defaults.headEnabled),
-    bodyEnabled: Boolean(source.bodyEnabled ?? defaults.bodyEnabled),
-    headMotionGroup: String(source.headMotionGroup ?? defaults.headMotionGroup),
-    headMotionIndex: Math.floor(
-      finiteNumber(source.headMotionIndex, defaults.headMotionIndex, 0, 999)
-    ),
-    headExpression: String(source.headExpression ?? defaults.headExpression),
-    bodyMotionGroup: String(source.bodyMotionGroup ?? defaults.bodyMotionGroup),
-    bodyMotionIndex: Math.floor(
-      finiteNumber(source.bodyMotionIndex, defaults.bodyMotionIndex, 0, 999)
-    ),
-    bodyExpression: String(source.bodyExpression ?? defaults.bodyExpression),
-    cooldownMs: Math.floor(finiteNumber(source.cooldownMs, defaults.cooldownMs, 0, 60000)),
-    fadeMs: Math.floor(finiteNumber(source.fadeMs, defaults.fadeMs, 0, 5000)),
-    priority: Math.floor(finiteNumber(source.priority, defaults.priority, 0, 5)),
-    expressionAutoReturnEnabled: Boolean(
-      source.expressionAutoReturnEnabled ?? defaults.expressionAutoReturnEnabled
-    ),
-    expressionAutoReturnSeconds: finiteNumber(
-      source.expressionAutoReturnSeconds,
-      defaults.expressionAutoReturnSeconds,
-      0.1,
-      120
-    ),
-    expressionReturnFadeMs: Math.floor(
-      finiteNumber(source.expressionReturnFadeMs, defaults.expressionReturnFadeMs, 0, 5000)
-    ),
-    showToast: Boolean(source.showToast ?? defaults.showToast),
-    fallbackToFirst: Boolean(source.fallbackToFirst ?? defaults.fallbackToFirst),
-    headRatio: finiteNumber(source.headRatio, defaults.headRatio, 0.1, 0.9)
-  }
-}
-
-function loadLive2DClickSettings(): Live2DClickSettings {
-  try {
-    const raw = localStorage.getItem(LIVE2D_CLICK_INTERACTION_SETTINGS_KEY)
-    return normalizeLive2DClickSettings(raw ? JSON.parse(raw) : null)
-  } catch (error) {
-    console.warn('[主窗口] 读取 Live2D 点击交互配置失败:', error)
-    return createDefaultLive2DClickSettings()
-  }
-}
-
-const clickInteractionSettings = ref<Live2DClickSettings>(loadLive2DClickSettings())
+const clickInteractionSettings = ref(loadLive2DClickSettings())
 
 function refreshLive2DClickSettings() {
   clickInteractionSettings.value = loadLive2DClickSettings()
@@ -425,122 +320,8 @@ function refreshLive2DClickSettings() {
 // ─── 别名映射器 ─────────────────────────────────────────────────
 const aliasMapper = new AliasMapper()
 
-// ─── 待机管理器 ─────────────────────────────────────────────────
-let idleManager: IdleManager | null = null
-
-const expressionResetTimers = new Set<ReturnType<typeof setTimeout>>()
-const lastClickActionAt = new Map<string, number>()
-
-function clearExpressionResetTimers() {
-  for (const timer of expressionResetTimers) {
-    clearTimeout(timer)
-  }
-  expressionResetTimers.clear()
-}
-
-function scheduleExpressionReset(element: PerformElement, holdMs: number) {
-  const timer = setTimeout(() => {
-    expressionResetTimers.delete(timer)
-    if (element.resetPolicy === 'fadeOut') {
-      live2dCanvasRef.value?.resetExpression(300)
-    } else if (element.resetPolicy === 'default') {
-      live2dCanvasRef.value?.setExpression({ id: 'default', fade: 300 })
-    }
-  }, holdMs)
-  expressionResetTimers.add(timer)
-}
-
-function startIdleManagerFromConfig(motionIds: string[]) {
-  if (motionIds.length === 0) {
-    return
-  }
-  idleManager = new IdleManager()
-  idleManager.setIdleMotions(motionIds)
-  idleManager.start((group, index, priority, loop) => {
-    live2dCanvasRef.value?.playMotion(group, index, priority, loop)
-  })
-  console.log('[主窗口] 待机管理器已启动，idle 动作数量:', motionIds.length)
-}
-
-function restoreIdleIfNeeded() {
-  if (performQueue.hasPendingSequences()) {
-    return
-  }
-  if (idleManager && !idleManager.isRunning()) {
-    idleManager.start((group, index, priority, loop) => {
-      live2dCanvasRef.value?.playMotion(group, index, priority, loop)
-    })
-    console.log('[主窗口] 待机管理器已恢复')
-  }
-}
-
-function stopIdleForPerformance() {
-  if (!idleManager?.isRunning()) {
-    return
-  }
-  idleManager.stop(() => {
-    live2dCanvasRef.value?.stopBodyMotions()
-  })
-  console.log('[主窗口] 待机管理器已停止')
-}
-
-function inferClickZone(
-  payload: Live2DModelClickPayload,
-  settings: Live2DClickSettings
-): Live2DClickZone {
-  const hitAreaText = `${payload.hitArea?.id ?? ''} ${payload.hitArea?.name ?? ''}`.toLowerCase()
-  if (/head|face|hair|eye|mouth|cheek|头|脸|面|眼|口|发|髪/.test(hitAreaText)) {
-    return 'head'
-  }
-  if (/body|torso|arm|hand|chest|waist|身体|体|手|臂|胸|腰/.test(hitAreaText)) {
-    return 'body'
-  }
-
-  const bounds = live2dCanvasRef.value?.getModelOverlayBounds()
-  if (bounds && bounds.height > 0) {
-    return payload.y <= bounds.top + bounds.height * settings.headRatio ? 'head' : 'body'
-  }
-
-  return 'body'
-}
-
-function getFirstMotionCandidate(): { group: string; index: number } | null {
-  const info = live2dCanvasRef.value?.getModelInfo()
-  if (!info) {
-    return null
-  }
-
-  for (const [group, motions] of Object.entries(info.motionGroups)) {
-    if (Array.isArray(motions) && motions.length > 0) {
-      return { group, index: motions[0]?.index ?? 0 }
-    }
-  }
-
-  return null
-}
-
-function getFirstExpressionCandidate(): string {
-  const expressions = live2dCanvasRef.value?.getModelInfo().expressions ?? []
-  return expressions[0] ?? ''
-}
-
-function triggerClickExpression(expression: string, settings: Live2DClickSettings): boolean {
-  if (!expression) {
-    return false
-  }
-
-  live2dCanvasRef.value?.setExpression({
-    id: expression,
-    fade: settings.fadeMs,
-    fadeOut: settings.expressionReturnFadeMs,
-    holdMs: settings.expressionAutoReturnEnabled
-      ? Math.max(1, Math.round(settings.expressionAutoReturnSeconds * 1000))
-      : undefined,
-    resetPolicy: 'neutral'
-  })
-  return true
-}
-
+const playback = useModelPlayback(live2dCanvasRef, () => performancePlayback.hasPending())
+const { resetPlayback, playClick, startIdleManagerFromConfig, stopIdleForPerformance } = playback
 function handleModelClick(payload: Live2DModelClickPayload) {
   if (showMenu.value) {
     showMenu.value = false
@@ -551,69 +332,30 @@ function handleModelClick(payload: Live2DModelClickPayload) {
   }
 
   const settings = clickInteractionSettings.value
-  if (!settings.enabled) {
-    return
-  }
 
-  const zone = inferClickZone(payload, settings)
-  const zoneEnabled = zone === 'head' ? settings.headEnabled : settings.bodyEnabled
-  if (!zoneEnabled) {
-    return
-  }
-
-  const actionKey = `${zone}:${payload.hitArea?.id ?? payload.hitArea?.name ?? 'fallback'}`
-  const now = Date.now()
-  const lastTriggeredAt = lastClickActionAt.get(actionKey) ?? 0
-  if (settings.cooldownMs > 0 && now - lastTriggeredAt < settings.cooldownMs) {
-    return
-  }
-
-  let motionGroup = zone === 'head' ? settings.headMotionGroup : settings.bodyMotionGroup
-  let motionIndex = zone === 'head' ? settings.headMotionIndex : settings.bodyMotionIndex
-  let expression = zone === 'head' ? settings.headExpression : settings.bodyExpression
-
-  if (settings.fallbackToFirst && !motionGroup && !expression) {
-    const firstMotion = getFirstMotionCandidate()
-    if (firstMotion) {
-      motionGroup = firstMotion.group
-      motionIndex = firstMotion.index
-    }
-    expression = getFirstExpressionCandidate()
-  }
-
-  let triggered = false
-  if (motionGroup) {
-    stopIdleForPerformance()
-    live2dCanvasRef.value?.playMotion(motionGroup, motionIndex, settings.priority, false)
-    triggered = true
-  }
-
-  if (triggerClickExpression(expression, settings)) {
-    triggered = true
-  }
-
-  if (!triggered) {
-    return
-  }
-
-  lastClickActionAt.set(actionKey, now)
-  if (settings.showToast) {
-    showBaseEventStatus(`点击交互：${zone === 'head' ? '头部' : '身体'}`, 'info', 1200)
-  }
+  const result = playClick(payload, settings)
+  if (result && settings.showToast)
+    showBaseEventStatus(
+      result.error || t('click.triggered', { zone: result.label }),
+      result.success ? 'info' : 'warning',
+      1600
+    )
 }
-
 // ─── 模型状态提示 ─────────────────────────────────────────────────
 type ModelStatusType = 'success' | 'error' | 'info' | 'loading' | 'warning'
 const modelStatus = ref<{ text: string; type: ModelStatusType } | null>(null)
 const modelStatusStyle = ref<FloatingOverlayStyle>({ left: '0px', top: '0px' })
 const recordingToastStyle = ref<FloatingOverlayStyle>({ left: '0px', top: '0px' })
 
+let statusTimer: number | undefined
+onBeforeUnmount(() => window.clearTimeout(statusTimer))
 function showModelStatus(text: string, type: ModelStatusType = 'info', duration = 3000) {
+  window.clearTimeout(statusTimer)
   modelStatus.value = { text, type }
   updateUIPositions()
 
   if (duration > 0) {
-    setTimeout(() => {
+    statusTimer = window.setTimeout(() => {
       if (modelStatus.value?.text === text) {
         modelStatus.value = null
       }
@@ -678,24 +420,7 @@ async function syncRecordingShortcutState(recording: boolean): Promise<void> {
 // ─── Composable 初始化 ──────────────────────────────────────────
 
 // useBubbleStack：无外部依赖
-const {
-  bubbleStack,
-  setBubbleEl,
-  setBubbleContentEl,
-  bubbleTierClass,
-  handleBubbleMediaLoad,
-  handleBubbleMouseEnter,
-  handleBubbleMouseLeave,
-  resolveModelOverlayAnchor,
-  updateStackPositions,
-  pushBubble,
-  holdBubble,
-  releaseBubble,
-  clearAllBubbles,
-  cleanup: cleanupBubbleStack,
-  checkFollowUp,
-  generateMessageId
-} = useBubbleStack({
+const bubbles = useBubbleStack({
   live2dCanvasRef,
   advancedSettings,
   modelPositionX: {
@@ -716,6 +441,19 @@ const {
   }
 })
 
+const {
+  bubbleStack,
+  setBubbleEl,
+  setBubbleContentEl,
+  bubbleTierClass,
+  handleBubbleMediaLoad,
+  handleBubbleMouseEnter,
+  handleBubbleMouseLeave,
+  resolveModelOverlayAnchor,
+  updateStackPositions,
+  cleanup: cleanupBubbleStack,
+  generateMessageId
+} = bubbles
 // useInputPanel：需要 openInput 在 Main.vue 定义，先声明后传参
 // 但 openInput 依赖 radialMenu 的 showMenu/clearMenuAutoCloseTimer，
 // 所以需要先初始化 radialMenu 的 showMenu ref。
@@ -773,6 +511,7 @@ const {
   showInput,
   inputStyle,
   inputText,
+  sending,
   selectedImage,
   handleSelectImage,
   handlePasteEvent,
@@ -886,117 +625,13 @@ async function extractAndApplyModelTheme(modelPath: string) {
   console.warn('[主窗口] 主题色提取失败，已重试 3 次')
 }
 
-// Create performance queue
-const performQueue = new PerformanceQueue()
-let latestBubbleEntryId: string | null = null
-
-// Register performance queue callbacks
-performQueue.onText((content, position, _duration) => {
-  latestBubbleEntryId = pushBubble([{ type: 'text', text: content }], position, false)
+const performancePlayback = usePerformancePlayback({
+  live2dCanvasRef,
+  mediaPlayerRef,
+  aliasMapper,
+  bubbles,
+  playback
 })
-
-performQueue.onMotion((element: PerformElement) => {
-  // v2.0: 支持 name 字段（别名）
-  if (element.name) {
-    const motionId = aliasMapper.getMotionId(element.name)
-    if (!motionId) {
-      console.warn('[主窗口] 未知动作别名:', element.name)
-      return
-    }
-
-    const { group, index } = parseMotionIdParts(motionId)
-
-    live2dCanvasRef.value?.playMotion(group, index, element.priority ?? 2)
-    return
-  }
-
-  // v1.0: 使用 group/index
-  if (element.group) {
-    live2dCanvasRef.value?.playMotion(element.group, element.index ?? 0, element.priority ?? 2)
-  }
-})
-
-performQueue.onExpression((element: PerformElement) => {
-  // v2.0: 支持 name 字段 + holdMs + resetPolicy
-  if (element.name) {
-    const exprId = aliasMapper.getExpressionId(element.name) || element.name
-
-    live2dCanvasRef.value?.setExpression({
-      id: exprId,
-      fade: element.fade,
-      holdMs: element.holdMs,
-      resetPolicy: (element.resetPolicy as any) || 'previous'
-    })
-
-    if (element.holdMs && element.resetPolicy !== 'hold') {
-      scheduleExpressionReset(element, element.holdMs)
-    }
-    return
-  }
-
-  // v1.0: 使用 id
-  const expressionRequest: CubismExpressionRequest = {
-    id: element.id,
-    combo: element.combo,
-    semantic: element.semantic,
-    fade: element.fade,
-    holdMs: element.holdMs,
-    resetPolicy: (element.resetPolicy as any) || 'previous',
-    motionType: element.motionType
-  }
-  live2dCanvasRef.value?.setExpression(expressionRequest)
-})
-
-performQueue.onAudio((source, volume) => {
-  const mediaPlayer = mediaPlayerRef.value
-  if (!mediaPlayer) return
-
-  const audioBubbleEntryId = latestBubbleEntryId
-  if (audioBubbleEntryId) {
-    holdBubble(audioBubbleEntryId)
-  }
-
-  const audioEndPromise = waitForNextAudioEnd()
-  void mediaPlayer.playAudio(source, volume)
-  return audioEndPromise.finally(() => {
-    if (audioBubbleEntryId) {
-      releaseBubble(audioBubbleEntryId)
-    }
-  })
-})
-
-performQueue.onImage((url, _duration) => {
-  const resolvedSrc =
-    url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')
-      ? url
-      : resolvePerformMediaSource(
-          { rid: url },
-          {
-            resourceBaseUrl: connectionStore.resourceBaseUrl,
-            resourcePath: connectionStore.resourcePath,
-            resourceToken: connectionStore.resourceToken
-          }
-        )
-
-  if (!resolvedSrc) {
-    return
-  }
-
-  latestBubbleEntryId = pushBubble(
-    [{ type: 'image', src: resolvedSrc, alt: t('main.imageAlt') }],
-    'center',
-    false
-  )
-})
-
-performQueue.onVideo(url => {
-  mediaPlayerRef.value?.playVideo(url)
-})
-
-performQueue.onIdle(() => {
-  restoreIdleIfNeeded()
-})
-
 function applyModelPositionState(savedPosition: { x: number; y: number } | null) {
   if (savedPosition) {
     console.log('[主窗口] 使用保存的模型位置:', savedPosition)
@@ -1065,20 +700,6 @@ watch(
   },
   { deep: true }
 )
-
-function interruptPerformance() {
-  performQueue.interrupt()
-  clearExpressionResetTimers()
-  latestBubbleEntryId = null
-
-  clearAllBubbles()
-
-  mediaPlayerRef.value?.stopAudio()
-  mediaPlayerRef.value?.hideImage()
-  mediaPlayerRef.value?.hideVideo()
-
-  releaseAllAudioWaiters()
-}
 
 // 导入模型
 async function handleImportModel() {
@@ -1151,7 +772,7 @@ async function handleModelLoaded() {
     themeStore.setCurrentModel(activeModelPath)
   }
 
-  idleManager = null
+  resetPlayback()
 
   // 加载或自动生成别名配置
   if (activeModelPath) {
@@ -1423,7 +1044,7 @@ function handleAudioStart(audioElement: HTMLAudioElement) {
 function handleAudioEnd() {
   console.log('[主窗口] 音频播放结束')
   live2dCanvasRef.value?.stopLipSync()
-  resolveNextAudioWaiter()
+  performancePlayback.resolveNextAudioWaiter()
 }
 
 // 监听表演指令
@@ -1514,6 +1135,19 @@ onMounted(async () => {
   )
 
   mainWindowDisposers.push(
+    window.electron.model.onPipeline(({ requestId, request }) => {
+      try {
+        window.electron.model.replyPipeline({ requestId, result: playback.pipeline(request) })
+      } catch (error) {
+        window.electron.model.replyPipeline({
+          requestId,
+          result: { success: false, error: String(error) }
+        })
+      }
+    })
+  )
+
+  mainWindowDisposers.push(
     window.electron.model.onGetParameters(({ requestId }) => {
       window.electron.model.replyParameters({
         requestId,
@@ -1585,75 +1219,7 @@ onMounted(async () => {
     })
   )
 
-  mainWindowDisposers.push(
-    window.electron.bridge.onPerformShow((payload: PerformSequence) => {
-      console.log('收到表演指令:', summarizePerformPayloadForLog(payload))
-
-      // 停止待机
-      stopIdleForPerformance()
-
-      const { isFollowUp } = checkFollowUp()
-
-      // interrupt=true 且不是追加时才中断旧表演
-      const shouldInterrupt = payload.interrupt !== false && !isFollowUp
-
-      if (shouldInterrupt) {
-        interruptPerformance()
-      }
-
-      // 使用表演队列执行
-      if (payload.sequence) {
-        const { bubbleItems, position, remainingSequence } = splitPerformSequenceForBubble(
-          payload.sequence,
-          {
-            resourceBaseUrl: connectionStore.resourceBaseUrl,
-            resourcePath: connectionStore.resourcePath,
-            resourceToken: connectionStore.resourceToken
-          }
-        )
-
-        if (bubbleItems.length > 0) {
-          latestBubbleEntryId = pushBubble(bubbleItems, position, shouldInterrupt)
-        }
-
-        if (remainingSequence.length > 0) {
-          performQueue.enqueue({
-            sequence: remainingSequence as PerformElement[],
-            interruptible: payload.interruptible !== false
-          })
-        } else {
-          restoreIdleIfNeeded()
-        }
-
-        // 保存表演记录和更新统计
-        try {
-          recordPerformanceHistory({
-            sequence: payload.sequence,
-            sessionId: connectionStore.sessionId || 'default',
-            performanceId: generateMessageId('perf'),
-            serverUserName: t('main.serverUser'),
-            fallbackRawText: t('main.performSequence'),
-            saveFailedMessage: t('error.saveOfflineHistoryFailed'),
-            resourceContext: {
-              resourceBaseUrl: connectionStore.resourceBaseUrl,
-              resourcePath: connectionStore.resourcePath,
-              resourceToken: connectionStore.resourceToken
-            }
-          })
-        } catch (error) {
-          console.error('[主窗口] 处理表演记录失败:', error)
-        }
-      }
-    })
-  )
-
-  mainWindowDisposers.push(
-    window.electron.bridge.onPerformInterrupt(() => {
-      console.log('收到中断指令')
-      interruptPerformance()
-    })
-  )
-
+  performancePlayback.subscribe(mainWindowDisposers)
   const lastModelPath = modelStore.getLastModel()
   if (advancedSettings.value.autoLoadLastModel && lastModelPath) {
     console.log('[主窗口] 自动加载上次模型:', lastModelPath)
@@ -1705,7 +1271,7 @@ onBeforeUnmount(() => {
   connectionStore.stopSync()
   modelStore.stopStorageSync()
   cleanupBubbleStack()
-  releaseAllAudioWaiters()
+
   cleanupRecording()
 })
 </script>

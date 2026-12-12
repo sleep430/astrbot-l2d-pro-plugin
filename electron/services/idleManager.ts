@@ -1,3 +1,4 @@
+import { parseMotionIdParts } from '../../src/shared/modelAliasMerge'
 /**
  * 待机管理器 - 管理 Idle 动作循环播放
  */
@@ -13,13 +14,7 @@ export class IdleManager {
   private isActive = false
 
   setIdleMotions(motionIds: string[]) {
-    this.idleMotions = motionIds.map(id => {
-      const [group, indexStr] = id.split('_')
-      return {
-        group,
-        index: parseInt(indexStr, 10) || 0
-      }
-    })
+    this.idleMotions = motionIds.map(parseMotionIdParts)
 
     console.log(`[IdleManager] Set ${this.idleMotions.length} idle motions`)
   }

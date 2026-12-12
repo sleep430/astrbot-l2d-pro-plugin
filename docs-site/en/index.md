@@ -26,7 +26,7 @@ features:
 
 | Component | Version | Notes |
 | --- | --- | --- |
-| Desktop | 1.1.0 | Pro release with LPK import, desktop click interaction, model config, and release fixes. |
+| Desktop | [2.0.0](https://github.com/sleep430/astrbot-l2d-pro-plugin/releases/tag/v2.0.0) | Interaction tests, timed expression returns, live parameter editing and redesigned settings. |
 | Bridge protocol | 1.0.0 + v2 alias extension | v1 packets remain compatible; v2 enriches `state.model` and `perform.show`. |
 | AstrBot adapter | master after `9689fd3` | Required for full v2 alias payload support. |
 

@@ -14,8 +14,8 @@ let welcomeWindow: BrowserWindow | null = null
  */
 export function createWelcomeWindow(): BrowserWindow {
   welcomeWindow = new BrowserWindow({
-    width: 650,
-    height: 750,
+    width: 548,
+    height: 660,
     center: true,
     icon: resolveAppIconPath(),
     resizable: false,

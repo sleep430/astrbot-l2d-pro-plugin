@@ -219,7 +219,7 @@
 .bubble {
   --bubble-max-height: min(18vh, calc(100vh - 32px));
   position: absolute;
-  background: rgba(20, 20, 24, 0.55);
+  background: rgba(18, 23, 37, 0.92);
   backdrop-filter: blur(28px);
   -webkit-backdrop-filter: blur(28px);
   color: var(--color-text-primary);
@@ -492,7 +492,7 @@
 }
 
 .glass-input-bar:focus-within {
-  background: rgba(26, 26, 30, 0.75);
+  background: rgba(18, 23, 37, 0.96);
   border-color: rgba(var(--color-accent-rgb), 0.4);
   box-shadow:
     0 16px 48px rgba(0, 0, 0, 0.35),
@@ -502,6 +502,7 @@
 }
 
 .transparent-input {
+  min-width: 0;
   flex: 1;
   background: transparent;
   border: none;
@@ -550,14 +551,22 @@
 }
 
 .send-btn {
-  color: #4096ff;
+  background: var(--color-accent);
+  color: var(--theme-accent-contrast);
 }
-
-.send-btn:hover {
-  background: rgba(64, 150, 255, 0.1);
-  color: #69b1ff;
+.send-btn:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+  color: var(--theme-accent-contrast);
 }
-
+.send-btn:disabled {
+  background: rgba(255, 255, 255, 0.08);
+  color: #a3adc3;
+  cursor: default;
+}
+.icon-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
 .recording-indicator-floating {
   background: rgba(255, 77, 79, 0.9);
   padding: 6px 12px;

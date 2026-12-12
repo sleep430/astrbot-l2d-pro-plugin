@@ -1,28 +1,41 @@
-# AstrBot Live2D Desktop Pro
+# AstrBot Live2D Desktop Pro 2.0.0
 
-> 当前版本：`1.1.1`
-> 基于 [lxfight/astrbot-live2d-desktop](https://github.com/lxfight/astrbot-live2d-desktop) 改造的 Live2D 桌面客户端 Pro 版。
+把 Live2D 角色放到桌面上。点头可以让角色微笑，点身体可以播放动作，几秒后自动切回你喜欢的表情。**本地互动可以离线使用**，接入 AstrBot 后还能聊天、录音和播放多媒体消息。
 
-这是一个面向 AstrBot 的 Live2D 桌面客户端改版。它继承了原项目的 Electron + Vue 3 桌面端、AstrBot WebSocket Bridge、Cubism 3/4 模型渲染、消息展示、桌面助手能力和模型管理能力，并在此基础上补充了更偏“桌宠/Live2DViewerEX 使用习惯”的模型导入、点击交互、表情测试和自回归体验。
+**[下载 Windows x64 免安装版](https://github.com/sleep430/astrbot-l2d-pro-plugin/releases/download/v2.0.0/AstrBot-Live2D-Pro-2.0.0-Windows-x64.zip)** · [全部下载与更新说明](https://github.com/sleep430/astrbot-l2d-pro-plugin/releases/tag/v2.0.0) · [English](README.en.md)
 
-> 注意：虽然仓库名里带有 `plugin`，但本仓库内容是桌面客户端，不是 AstrBot 后端插件本体。服务端仍需要配合 AstrBot Live2D 适配器使用。
+## 第一次使用
 
-## 这版新增了什么
+1. 解压完整 ZIP，双击 `AstrBot Live2D Desktop Pro.exe`。保留同目录下的 `resources` 和其他文件。免安装版无需安装 Node.js 或 pnpm。
+2. 填写昵称，按 Enter。打开「设置 → 模型 → 模型库」，选择包含 `.model3.json` 的模型文件夹，或导入 Live2DViewerEX 的 `.lpk` 文件。欢迎页的猫耳少女是界面立绘，桌宠使用你自己导入的模型。
+3. 载入模型，打开「模型 → 点击交互与测试」，开启「启用点击交互」。按 Ctrl+K 可以直接搜索设置。
 
-对照原项目，本仓库目前重点新增或强化了这些能力：
+## 试试摸头和点身体
 
-| 方向 | 原项目能力 | Pro 版新增/强化 |
-| --- | --- | --- |
-| 仓库形态 | 完整开发源码、文档站、测试和构建脚本 | 同样保留完整源码工程（`src/`、`electron/`、`tests/`、`docs-site/`），并额外随仓库携带 `dist/`、`dist-electron/` 构建产物，克隆后可直接运行 |
-| 模型导入 | 以 `.model3.json` 模型目录为入口 | 导入入口支持选择模型文件夹或 Live2DViewerEX 风格 `.lpk` 文件 |
-| LPK 兼容 | 不面向 `.lpk` 包 | 尝试解包/转换 `.lpk`，生成标准 `.model3.json` 模型目录后复用现有导入管线 |
-| Live2DViewerEX 配置 | 不强调 EX 桌面交互语义 | 读取 EX 风格 `HitAreas`、`Motion`、`Expression` 等配置，尽量映射为可播放动作/表情 |
-| 桌面点击交互 | 主要由 AstrBot 或模型能力触发表演 | 增加本地点击交互配置，可按 HitArea、头部/身体区域绑定动作、表情、优先级、冷却和淡入淡出 |
-| 可视化配置 | 基础设置与模型管理 | 增加点击交互相关开关、区域配置、动作/表情选择和测试入口 |
-| 表情测试 | 支持发现/触发表情 | 增强表情测试与点击测试流程，方便确认某个动作或表情是否真的能跑 |
-| 表情自回归 | 表情可能保持在触发状态 | 支持 x 秒后自动回归默认表情或指定回归表情 |
-| 回归手感 | 早期实现可能硬切参数 | 默认使用平滑过渡回归，减少表情“啪一下弹回去”的僵硬感 |
-| 资源策略 | 原项目构建链会处理 SDK/依赖 | 本仓库不提交模型、Cubism Core、`node_modules/`、`win-unpacked/`、`app.asar` 或用户资源 |
+下面是一个例子。可选的名称和动作序号取决于模型。
+
+| 想要的效果 | 设置方法 |
+| --- | --- |
+| 摸头微笑 | 在 Head 区域选择一个微笑表情，动作组选「不触发动作」。 |
+| 点身体播放动作 | 在 Body 区域选择 TapBody 或其他动作组，选择有效序号，表情选「不触发表情」。 |
+| 3 秒后恢复 | 开启「表情自动回归」，保持时间填 3 秒。回归表情可以选择「模型默认」或指定表情。重复触发会重新计时。 |
+| 一直保持表情 | 关闭自动回归，或把保持时间设成 0。 |
+| 模型没有 HitArea | 选择「按头部和身体划分」，拖动头部占比滑块。 |
+
+![点击交互与测试页面，左侧绑定头部表情，右侧绑定身体动作](docs/previews/interactions.png)
+
+点区域下方的「测试」可直接预览，页面底部的「测试管线」会列出结果。配置自动保存。如果测试能播放，直接点击却没反应，检查全局和区域开关、鼠标穿透、冷却时间，以及是否命中模型区域。
+
+## 2.0.0 更新
+
+- 欢迎页和模型库使用新的猫耳魔法少女立绘，设置窗口支持搜索和折叠侧栏。[预览欢迎页](docs/previews/welcome.png) · [预览模型库](docs/previews/library.png)
+- 点击交互与测试有独立入口。可以为每个区域设置动作、表情、回归目标、优先级、淡入和冷却时间。
+- 在「模型参数」中搜索参数 ID 并实时调节。点击「全部恢复」可取消手动覆盖，让动作、表情、视线和口型重新驱动参数。
+- 修复连接保存后重复握手、意外断线后未重连、参数名显示异常等问题。发布流程会重新构建源码，并检查点击交互页面和跨窗口接口是否进入构建产物。
+
+## 连接 AstrBot
+
+本仓库提供桌面客户端。要使用聊天功能，请在 AstrBot 服务端安装并启用 [Live2D 适配器](https://github.com/lxfight/astrbot_plugin_live2d_adapter)，再把适配器给出的 WebSocket 地址和令牌填入「设置 → 连接 → Bridge 连接」。如果录音快捷键被占用，可在「高级 → 快捷键」重新注册。
 
 ## 功能概览
 
@@ -137,60 +150,30 @@ Pro 版会尽量读取 EX 风格配置中的：
 - HitArea 命名不规范时，可能需要在设置中手动绑定。
 - 部分模型的动作适配 Live2DViewerEX，但未声明为标准 motion group，此时会尝试推断，但不保证 100% 命中。
 
-## 快速开始
+## 从源码运行
 
-仓库使用 pnpm 管理依赖（见 `pnpm-lock.yaml` / `pnpm-workspace.yaml`）。需要 Node.js 18 或更高版本（CI 使用 Node 20）。Windows 下如果重建原生依赖失败，可能需要 Visual Studio Build Tools。
+GitHub 自动生成的 Source code 压缩包供开发使用。只想使用桌宠可直接下载上方 Windows 免安装包。
 
-### 1. 安装依赖
-
-```bash
-pnpm install
-pnpm rebuild
-```
-
-`pnpm install` 的 postinstall 钩子会自动完成原生依赖重建、Cubism Core 下载和 Framework 拉取与补丁；网络环境较差时可单独重跑 `pnpm rebuild` 或 `pnpm setup:framework`。
-
-### 2. 启动
-
-开发模式（Vite 热更新）：
+本地构建使用 Node.js 22.16 和 pnpm 10.28.2。Windows 重建原生依赖时可能需要 Visual Studio Build Tools。
 
 ```bash
-pnpm dev
-```
-
-直接以已构建产物运行：
-
-```bash
+pnpm install --frozen-lockfile
+pnpm run rebuild
 pnpm start
 ```
 
-### 3. 连接 AstrBot
+安装脚本会准备 Cubism Core、Framework 和补丁。依赖就绪后，Windows 也可以双击 [启动桌宠.cmd](启动桌宠.cmd) 运行仓库中的构建。修改源码时运行 `pnpm dev` 开启热更新。
 
-在设置页配置 AstrBot Live2D Bridge 地址和 token。服务端需要安装并启用适配器插件：
+### 测试和构建
 
-- [lxfight/astrbot_plugin_live2d_adapter](https://github.com/lxfight/astrbot_plugin_live2d_adapter)
+```bash
+pnpm test
+pnpm run build:prepare
+```
 
-### 4. 导入模型
+`build:prepare` 会执行类型检查、Vite 构建和入口校验。Windows 发布工作流使用 `pnpm run package:win` 重新构建，并生成安装程序、便携程序和完整目录 ZIP。
 
-在模型管理或注入模型入口选择：
-
-- `模型文件夹`：导入包含 `.model3.json` 的标准模型目录。
-- `LPK 文件`：导入 Live2DViewerEX 风格 `.lpk` 包。
-
-导入完成后，进入表情测试或点击交互设置，确认模型动作与表情是否能正常触发。
-
-### 5. 配置桌面点击
-
-建议配置顺序：
-
-1. 打开桌面点击交互开关。
-2. 优先选择 HitArea 模式。
-3. 对模型识别出的区域分别绑定动作或表情。
-4. 设置冷却时间、淡入淡出、动作优先级。
-5. 使用测试按钮确认效果。
-6. 打开表情自动回归，并设置回归秒数。
-
-## 打包
+### 打包
 
 ```bash
 pnpm run package:dir
@@ -199,7 +182,7 @@ pnpm run package:mac
 pnpm run package:linux
 ```
 
-打包产物只包含运行代码和图标资源，不会把用户模型、`node_modules/` 以外的开发文件、`win-unpacked/`、`app.asar` 或 Live2D Cubism Core 打进去。
+以上 package 命令先从当前源码构建，再检查主窗口、设置页和 Electron 跨窗口接口。通过后才打包。底层 pack 命令用于已有构建的 CI 阶段。打包排除用户模型目录。Windows 免安装包包含 Electron、原生运行依赖和本次构建使用的 Cubism Core 运行时，源码仓库不保存 Core 文件。
 
 ## 目录结构
 
@@ -226,7 +209,7 @@ LICENSE            MIT 许可
 
 - `src/` 与 `electron/` 保存全部 Vue 3 / TypeScript 开发源码。
 - `tests/`、`docs-site/`、构建链配置（Vite / vitest / electron-builder）一并提交。
-- 同时随仓库携带已构建的 `dist/` 与 `dist-electron/` 产物，方便不安装完整工具链时直接 `pnpm start` 运行，也方便核对发布内容。
+- `dist/` 与 `dist-electron/` 随仓库提供。安装依赖并准备好 Cubism Core 后可以用 `pnpm start` 运行。
 - 不提交 Electron 完整打包产物（安装包、便携包）。
 
 日常开发直接修改 `src/` / `electron/` 并通过 `pnpm run build:vite` 重新生成 `dist/`；如果只想运行或排查线上行为，使用仓库内的构建产物即可。
@@ -260,8 +243,3 @@ LICENSE            MIT 许可
 ## License
 
 MIT。原项目版权与许可声明保留在 [LICENSE](./LICENSE) 和 [NOTICE.md](./NOTICE.md) 中。
-
-
-### Live2D 模型参数编辑器
-
-在 **设置 → 模型 → 模型参数** 中可实时搜索、查看和调整当前模型的全部 Cubism 参数。编辑值会立即应用到主窗口模型，并可单项或全部恢复为动画驱动状态。

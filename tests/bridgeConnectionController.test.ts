@@ -182,6 +182,18 @@ describe('BridgeConnectionController', () => {
     expect(controller.isConnected()).toBe(true)
   })
 
+  test('保存配置触发自动重连后，连接按钮复用已建立的会话', async () => {
+    await controller.initialize()
+    await controller.connect()
+    await controller.handleConnectionSettingsUpdated(
+      buildSettings({ revision: 2, token: 'rotated' })
+    )
+    const active = harness.clients[1]
+    expect(active.ready).toBe(true)
+    expect((await controller.connect()).success).toBe(true)
+    expect(harness.clients).toHaveLength(2)
+    expect(active.closed).toBe(false)
+  })
   test('connect 前会先校验端点，无效配置不创建客户端', async () => {
     harness.settingsLoad.data = buildSettings({ serverUrl: '' })
     await controller.initialize()

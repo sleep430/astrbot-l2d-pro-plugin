@@ -115,6 +115,15 @@ export function createSettingsSectionRegistry(
         await advancedDomain.ensureBaseReady(force)
       }
     },
+    'model/pipeline': {
+      key: 'model/pipeline',
+      group: 'model',
+      child: 'pipeline',
+      layoutProfile: 'document',
+      cachePolicy: 'discard',
+      skeletonKind: 'form',
+      loader: () => import('./sections/SettingsPipelineTestSection.vue')
+    },
     'model/parameters': {
       key: 'model/parameters',
       group: 'model',

@@ -26,7 +26,7 @@ features:
 
 | 组件 | 版本 | 说明 |
 | --- | --- | --- |
-| 桌面端 | 1.1.0 | Pro 版发布，包含 LPK 导入、桌面点击交互、模型配置与发布修复。 |
+| 桌面端 | [2.0.0](https://github.com/sleep430/astrbot-l2d-pro-plugin/releases/tag/v2.0.0) | 点击交互与测试、表情自动回归、模型参数编辑和新版界面。 |
 | 桥接协议 | 1.0.0 + v2 别名扩展 | v1 包仍兼容；v2 扩展 `state.model` 与 `perform.show`。 |
 | AstrBot 适配器 | `9689fd3` 之后的 master | 完整使用 v2 alias payload 时需要配套更新。 |
 

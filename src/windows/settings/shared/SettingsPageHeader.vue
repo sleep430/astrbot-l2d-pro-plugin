@@ -45,7 +45,7 @@ const titleChars = computed(() => [...props.title])
 
 <style scoped>
 .settings-page-header {
-  margin-bottom: 20px;
+  margin-bottom: 2px;
 }
 
 .settings-page-header--immersive {
@@ -56,7 +56,7 @@ const titleChars = computed(() => [...props.title])
 
 .settings-page-header__title {
   margin: 0 0 8px;
-  font-size: 22px;
+  font-size: 25px;
   font-weight: 700;
   letter-spacing: -0.04em;
   line-height: 1.2;
@@ -66,16 +66,20 @@ const titleChars = computed(() => [...props.title])
   font-size: clamp(28px, 4vw, 40px);
 }
 
-.settings-page-header__title-text {
-  background: linear-gradient(
-    135deg,
-    var(--color-text-primary) 0%,
-    rgba(var(--color-accent-rgb), 0.92) 55%,
-    #8b7fd4 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+.settings-page-header__inner:has(.settings-page-header__extra) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 24px;
+}
+.settings-page-header__extra {
+  grid-row: 1;
+  grid-column: 2;
+  max-width: 280px;
+  justify-self: end;
+}
+.settings-page-header__desc {
+  grid-column: 1/-1;
 }
 
 .settings-page-header__title-art {
@@ -121,7 +125,7 @@ const titleChars = computed(() => [...props.title])
 }
 
 .settings-page-header__extra {
-  margin-top: 12px;
+  margin: 0 4px 8px;
 }
 
 .settings-page-head-enter-active {

@@ -1,5 +1,6 @@
 import {
   Cable,
+  MousePointerClick,
   Drama,
   Globe,
   Heart,
@@ -26,6 +27,7 @@ export type SettingsChildKey =
   | 'current'
   | 'library'
   | 'parameters'
+  | 'pipeline'
   | 'messages'
   | 'statistics'
   | 'behavior'
@@ -61,7 +63,8 @@ export const settingsMenuGroups: SettingsMenuGroup[] = [
     children: [
       { key: 'current', icon: Palette },
       { key: 'library', icon: Sparkles },
-      { key: 'parameters', icon: SlidersHorizontal }
+      { key: 'parameters', icon: SlidersHorizontal },
+      { key: 'pipeline', icon: MousePointerClick }
     ]
   },
   {

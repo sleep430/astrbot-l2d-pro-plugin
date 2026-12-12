@@ -21,6 +21,18 @@ export function useSettingsSearchIndex() {
         const title = t(`settings.menu.${group.key}.${child.key}`)
         const descKey = `settings.page.${group.key}.${child.key}.desc`
         const desc = t(descKey)
+        const extra =
+          child.key === 'pipeline'
+            ? [
+                t('click.title'),
+                t('click.expression'),
+                t('click.motion'),
+                t('click.expressionAutoReturnEnabled'),
+                'HitArea Live2DViewerEX 测试管线 点击表情'
+              ].join(' ')
+            : child.key === 'library'
+              ? 'lpk model3.json Live2DViewerEX'
+              : ''
         const groupLabel = t(`settings.menu.groupLabel.${group.key}`)
 
         result.push({
@@ -28,7 +40,8 @@ export function useSettingsSearchIndex() {
           group: group.key,
           child: child.key,
           title,
-          keywords: `${title} ${groupLabel} ${desc} ${group.key} ${child.key}`.toLowerCase()
+          keywords:
+            `${extra} ${title} ${groupLabel} ${desc} ${group.key} ${child.key}`.toLowerCase()
         })
       }
     }

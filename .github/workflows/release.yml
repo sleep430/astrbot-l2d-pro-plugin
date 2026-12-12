@@ -8,30 +8,37 @@ on:
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
+      - 'src/**'
+      - 'electron/**'
+      - 'vite.config.ts'
+      - '*.html'
       - 'dist/**'
       - 'dist-electron/**'
       - 'resources/**'
       - 'scripts/**'
-      - 'RELEASE_NOTES_v1.1.md'
+      - 'RELEASE_NOTES_v*.md'
       - '.github/workflows/release.yml'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version, for example 1.1.0'
+        description: 'Release version, for example 2.0.0'
         required: true
-        default: '1.1.0'
+        default: '2.0.0'
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-v1-1
+  group: windows-release
   cancel-in-progress: true
 
 jobs:
   windows-release:
     name: Build and publish Windows release
     runs-on: windows-2022
+    env:
+      npm_config_registry: https://registry.npmjs.org/
+      ELECTRON_MIRROR: https://github.com/electron/electron/releases/download/
 
     steps:
       - name: Checkout
@@ -42,7 +49,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 10.28.2
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -91,7 +98,7 @@ jobs:
           exit 0
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Patch package version for this release
         shell: pwsh
@@ -100,8 +107,22 @@ jobs:
         run: |
           node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); p.version=process.env.RELEASE_VERSION; fs.writeFileSync('package.json', JSON.stringify(p,null,2)+'\n')"
 
-      - name: Build Windows artifacts
-        run: pnpm run pack:win
+      - name: Verify and rebuild Windows artifacts from source
+        run: |
+          pnpm run test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run rebuild
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run package:win
+
+      - name: Archive the Windows app
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          Copy-Item -LiteralPath LICENSE,NOTICE.md -Destination release/win-unpacked
+          tar.exe -a -cf "release/AstrBot-Live2D-Pro-$env:RELEASE_VERSION-Windows-x64.zip" -C release/win-unpacked .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: List artifacts
         shell: pwsh
@@ -140,7 +161,7 @@ jobs:
           RELEASE_EXISTS: ${{ steps.existing_release.outputs.exists }}
         run: |
           $assets = Get-ChildItem release -File | Where-Object {
-            $_.Name -match '\.(exe|yml|blockmap)$'
+            $_.Name -match '\.(exe|zip|yml|blockmap)$'
           } | ForEach-Object { $_.FullName }
 
           if (-not $assets -or $assets.Count -eq 0) {
